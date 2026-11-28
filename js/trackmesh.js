@@ -3,6 +3,7 @@
 // renderer can frustum-cull them.
 import * as THREE from 'three';
 import * as TX from './textures.js';
+import { receiveSunShadow, SUN_SHADOW_LAYER } from './sunshadow.js';
 
 const CHUNK = 150;          // metres of lap per chunk
 
@@ -38,7 +39,7 @@ class Builder {
 }
 
 const C = {
-  asphalt: [0.36, 0.36, 0.38], rubber: [0.22, 0.22, 0.24], white: [0.92, 0.92, 0.9],
+  asphalt: [0.31, 0.31, 0.325], rubber: [0.22, 0.22, 0.24], white: [0.92, 0.92, 0.9],
   red: [0.66, 0.045, 0.04], runoff: [0.40, 0.41, 0.43], walk: [0.70, 0.68, 0.64], walkEdge: [0.78, 0.76, 0.72], gutter: [0.62, 0.61, 0.58],
   pit: [0.30, 0.30, 0.32], green: [0.24, 0.42, 0.25], blueLine: [0.2, 0.4, 0.8],
 };
@@ -88,11 +89,11 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
   const group = new THREE.Group(); group.name = 'track';
   const asph = TX.asphaltSet(quality === 'low' ? 512 : 1024);
   const tex = {
-    asphalt: asph.map, asphaltN: asph.normalMap, asphaltR: asph.roughnessMap, macro: TX.macroNoise(256), roadAtlas: TX.roadDetailAtlas(),
-    paint: TX.roadPaint(quality === 'low' ? 256 : 512),
+    asphalt: asph.map, asphaltN: asph.normalMap, asphaltR: asph.roughnessMap, macro: TX.macroNoise(256), grime: TX.grimeTexture(quality === 'low' ? 256 : 512), roadAtlas: TX.roadDetailAtlas(),
+    paint: TX.roadPaint(quality === 'low' ? 256 : 512), kerb: TX.kerbTexture(quality === 'low' ? 256 : 512),
     fence: TX.fence(), concrete: TX.concrete(), markers: TX.markerBoards(), barrier: TX.barrierAtlas(), glow: TX.lampGlow(),
   };
-  // Large-scale variation (40 m) multiplied into the asphalt so the 3 m tile never repeats
+  // Large-scale variation (40 m) multiplied into the asphalt so the 1.5 m tile never repeats
   // visibly (patchy wear, darker / lighter laid sections).
   const withMacro = (mat, amt = [0.82, 1.14]) => {
     mat.onBeforeCompile = (sh) => {
@@ -100,18 +101,66 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
       sh.fragmentShader = sh.fragmentShader
         .replace('void main() {', 'uniform sampler2D macroMap;\nvoid main() {')
         .replace('#include <map_fragment>', `#include <map_fragment>
-          { float mac = texture2D(macroMap, vMapUv * 0.075).r * 0.65 + texture2D(macroMap, vMapUv * 0.31 + 0.37).r * 0.35;
+          { float mac = texture2D(macroMap, vMapUv * 0.0375).r * 0.65 + texture2D(macroMap, vMapUv * 0.155 + 0.37).r * 0.35;
             diffuseColor.rgb *= mix(${amt[0].toFixed(2)}, ${amt[1].toFixed(2)}, mac); }`);
     };
     mat.customProgramCacheKey = () => 'macro' + amt.join();
     return mat;
   };
+  // Asphalt (High / Medium). The 1.5 m texture set is sampled twice - the second time rotated by
+  // 37 degrees, scaled by 0.71 and offset - and the two are blended by a smooth noise field with
+  // ~9 m features, so the tile never repeats visibly near or far; the 40 m / 10 m macro field
+  // varies the age of the surface (older: lighter, warmer, rougher binder; newer: darker); the
+  // rubbered line (read back from the vertex colour: the road bands are darker there) gets a
+  // faint sheen, as laid rubber has.
+  const asphaltShader = (mat, amt = [0.8, 1.16]) => {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.macroMap = { value: tex.macro }; sh.uniforms.grimeMap = { value: tex.grime };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('void main() {', `uniform sampler2D macroMap, grimeMap;
+          const mat2 AS_R = mat2(0.7986, 0.6018, -0.6018, 0.7986);          // 37 deg (column-major)
+          vec2 asUvB(vec2 uv) { return AS_R * (uv * 0.71) + vec2(0.373, 0.719); }
+          float asW(vec2 uv) { return smoothstep(0.36, 0.64, texture2D(macroMap, uv * 0.165 + vec2(0.11, 0.53)).r); }   // (uv: 1.5 m per unit)
+          void main() {`)
+        .replace('#include <map_fragment>', `
+          float asw = asW(vMapUv);
+          vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, asUvB(vMapUv)), asw);
+          diffuseColor *= sampledDiffuseColor;
+          float mac = texture2D(macroMap, vMapUv * 0.0375).r * 0.65 + texture2D(macroMap, vMapUv * 0.155 + 0.37).r * 0.35;
+          diffuseColor.rgb *= mix(${amt[0].toFixed(2)}, ${amt[1].toFixed(2)}, mac) * mix(vec3(0.97, 0.98, 1.012), vec3(1.03, 1.012, 0.97), smoothstep(0.3, 0.75, mac));
+          // street grime (16 m tile, two rotated samples): oily patches, dry dust, drips, lane streaks
+          float grm = mix(texture2D(grimeMap, vMapUv * 0.09375).r, texture2D(grimeMap, asUvB(vMapUv) * 0.09375 + 0.31).r, asw);
+          diffuseColor.rgb *= 0.62 + 0.76 * grm;`)
+        .replace('#include <normal_fragment_maps>', `
+          #ifdef USE_NORMALMAP_TANGENTSPACE
+            vec3 nA = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
+            vec3 nB = texture2D(normalMap, asUvB(vNormalMapUv)).xyz * 2.0 - 1.0;
+            nB.xy = transpose(AS_R) * nB.xy;                                // back into the first sample's frame
+            vec3 mapN = mix(nA, nB, asw);                                  // (same uv: the weight from the colour pass)
+            mapN.xy *= normalScale;
+            normal = normalize(tbn * mapN);
+          #else
+            #include <normal_fragment_maps>
+          #endif`)
+        .replace('#include <roughnessmap_fragment>', `
+          float roughnessFactor = roughness;
+          #ifdef USE_ROUGHNESSMAP
+            roughnessFactor *= mix(texture2D(roughnessMap, vRoughnessMapUv).g, texture2D(roughnessMap, asUvB(vRoughnessMapUv)).g, asw);
+          #endif
+          #ifdef USE_COLOR
+            roughnessFactor *= 1.0 - 0.15 * clamp((0.31 - vColor.g) / 0.12, 0.0, 1.0);
+          #endif
+          roughnessFactor *= 1.0 - 0.18 * clamp((0.5 - grm) * 3.0, 0.0, 1.0);`)
+    };
+    mat.customProgramCacheKey = () => 'asphalt2' + amt.join();
+    return mat;
+  };
   const lo = quality === 'low';
   const M = {
     // PBR asphalt: high roughness (no gloss), stone relief normal map, polished-stone roughness
-    ground: withMacro(lo
-      ? new THREE.MeshLambertMaterial({ map: tex.asphalt, vertexColors: true })
-      : new THREE.MeshStandardMaterial({ map: tex.asphalt, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: tex.asphaltR, roughness: 1.0, metalness: 0.0, vertexColors: true, envMapIntensity: 0.35 })),
+    ground: lo
+      ? withMacro(new THREE.MeshLambertMaterial({ map: tex.asphalt, vertexColors: true }))
+      : asphaltShader(new THREE.MeshStandardMaterial({ map: tex.asphalt, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: tex.asphaltR, roughness: 1.0, metalness: 0.0, vertexColors: true, envMapIntensity: 0.35 })),
     // tunnel floor: baked light (vertex colours) on an unlit material; the factor carries the
     // LED luminaire level onto the dark PBR asphalt albedo (same apparent grey as in daylight)
     tunnelGround: withMacro(new THREE.MeshBasicMaterial({ map: tex.asphalt, vertexColors: true, color: new THREE.Color(TUN.road, TUN.road, TUN.road) })),
@@ -121,7 +170,12 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     paint: lo
       ? new THREE.MeshLambertMaterial({ map: tex.paint, vertexColors: true })
       : new THREE.MeshStandardMaterial({ map: tex.paint, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.3, 0.3), roughness: 0.6, metalness: 0, vertexColors: true, envMapIntensity: 0.35 }),
-    roadDetail: new THREE.MeshStandardMaterial({ map: tex.roadAtlas, transparent: true, depthWrite: false, vertexColors: true, roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+    // kerbs: painted concrete blocks (per-block texture: joints, rubber, chips, grime), a smooth
+    // paint film with a little of the asphalt's relief
+    kerb: lo
+      ? new THREE.MeshLambertMaterial({ map: tex.kerb, vertexColors: true })
+      : new THREE.MeshStandardMaterial({ map: tex.kerb, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.22, 0.22), roughness: 0.52, metalness: 0, vertexColors: true, envMapIntensity: 0.4 }),
+    roadDetail: new THREE.MeshStandardMaterial({ map: tex.roadAtlas, transparent: true, depthWrite: false, vertexColors: true, roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     barrier: new THREE.MeshLambertMaterial({ map: tex.barrier, vertexColors: true }),
     tunnelWall: new THREE.MeshBasicMaterial({ map: tex.barrier, vertexColors: true }),
     tunnelRoof: new THREE.MeshBasicMaterial({ map: tex.concrete, vertexColors: true }),
@@ -135,6 +189,10 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     gantry: new THREE.MeshLambertMaterial({ color: 0x23262b }),
     lightRed: new THREE.MeshBasicMaterial({ color: 0x401010 }),
   };
+  // the static sun shadow (High / Medium, js/sunshadow.js): buildings, trees, palms, lamps,
+  // bridges, the barriers and the start gantry throw their shadows on the asphalt, the kerbs, the
+  // marks and the barriers themselves (the shade table is then not baked into them, main.js)
+  if (!lo) for (const k of ['ground', 'paint', 'kerb', 'roadDetail', 'barrier', 'fence', 'markers', 'gantry']) receiveSunShadow(M[k]);
   const N = T.N, L = T.L;
   const TUN_H = 5.9;                     // ceiling height above the road
   // Baked tunnel lighting (0..1.35): continuous LED luminaire rows at d = +/-2.6 give a near
@@ -152,7 +210,7 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
   }
   const nChunks = Math.ceil(L / CHUNK);
   const chunks = [];
-  for (let i = 0; i < nChunks; i++) chunks.push({ ground: new Builder(), paint: new Builder(), tground: new Builder(), tpaint: new Builder(), barrier: new Builder(), twall: new Builder(), roof: new Builder(), shell: new Builder(), fence: new Builder() });
+  for (let i = 0; i < nChunks; i++) chunks.push({ ground: new Builder(), paint: new Builder(), kerb: new Builder(), tground: new Builder(), tpaint: new Builder(), barrier: new Builder(), twall: new Builder(), roof: new Builder(), shell: new Builder(), fence: new Builder() });
   const chunkOf = (s) => chunks[Math.min(nChunks - 1, Math.floor(T.wrapS(s) / CHUNK))];
 
   // ---------------------------------------------------------------------------------------------
@@ -165,6 +223,25 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
   }
   const pitZone = (s) => s > L - 150 || s < 300;
   const rl = racingLine;
+  // how hard the line is used along the lap (rubber laid): more under braking and in the corners
+  const lineUse = new Float32Array(N).fill(0.7);
+  if (rl && rl.vmax) {
+    const v = rl.vmax, ahead = Math.round(20 / T.ds);
+    for (let k = 0; k < N; k++) {
+      const vb = v[(k + ahead) % N], br = Math.max(0, Math.min(1, (v[k] - vb) / Math.max(1, v[k]) * 4));
+      const co = Math.min(1, Math.abs(T.curv[k]) * 55);
+      lineUse[k] = 0.62 + 0.38 * Math.max(br, co);
+    }
+    // smooth over ~16 m
+    const w = Math.round(8 / T.ds), tmp = new Float32Array(N);
+    for (let k = 0; k < N; k++) { let a = 0; for (let j = -w; j <= w; j++) a += lineUse[(k + j + N) % N]; tmp[k] = a / (2 * w + 1); }
+    lineUse.set(tmp);
+  }
+  // resurfaced sections: the street was relaid in pieces over the years - each 40-140 m section
+  // has its own tone (newer = darker), with a sharp sealed joint across the road between them
+  const sections = [];
+  { let q = 7; const rr = () => ((q = (q * 1664525 + 1013904223) >>> 0) / 4294967296); for (let s = 0; s < L;) { const len = 40 + rr() * 100; sections.push({ s0: s, s1: Math.min(L, s + len), tone: 0.86 + rr() * 0.26 }); s += len; } }
+  const sectionTone = (s) => { const w = T.wrapS(s); for (const q of sections) if (w >= q.s0 && w < q.s1) return q.tone; return 1; };
   const P = (s, d, dy = 0) => { const p = T.pointAt(s, d); return [p.x, p.y + dy, p.z]; };
 
   const sectionFor = (s) => {
@@ -202,19 +279,30 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     // tyre tracks, merged by line-to-line variation, lighter under the car), plus the white
     // edge lines. Colours vary per vertex across the road, so there are no hard steps.
     const lineD0 = rl ? rl.d[T.idxOfS(s0)] : 0, lineD1 = rl ? rl.d[T.idxOfS(s1)] : 0;
+    const use0 = lineUse[A.k], use1 = lineUse[B.k], sec0 = sectionTone(s0 + 0.5), sec1 = sec0;
     const rubberAt = (dd) => {
       const g = (x0, sg) => Math.exp(-((dd - x0) * (dd - x0)) / (2 * sg * sg));
-      return Math.min(1, 0.85 * (g(0.8, 0.42) + g(-0.8, 0.42)) + 0.32 * g(0, 1.5));
+      return Math.min(1, 0.85 * (g(0.82, 0.5) + g(-0.82, 0.5)) + 0.36 * g(0, 1.7));
     };
+    // everyday traffic: a faint darker drip line down the middle of each lane
+    const laneOil = (dAbs, hw) => (inTun ? 1 : 1 - 0.07 * Math.exp(-((dAbs - hw * 0.5) ** 2) / 0.5));
     // in the tunnel the polished surface picks up the two luminaire rows (soft bands at +/-2.6 m)
     const lampRefl = (d) => inTun ? 1 + 0.32 * (Math.exp(-((d - 2.6) ** 2) / 0.9) + Math.exp(-((d + 2.6) ** 2) / 0.9)) : 1;
-    const roadCol = (dd, f, dAbs = 0) => { const k = (1 - 0.36 * rubberAt(dd)) * lampRefl(dAbs); return [C.asphalt[0] * k * f, C.asphalt[1] * k * f, C.asphalt[2] * k * f]; };
+    // off the line the surface is dustier and paler towards the edges, where nothing cleans it
+    // (outside the tunnel)
+    const dustAt = (dAbs, hw) => (inTun ? 0 : Math.min(1, Math.max(0, (dAbs - (hw - 1.15)) / 0.95)));
+    const roadCol = (dd, f, dAbs = 0, hw = 99, use = 0.7, sec = 1) => {
+      const rb = rubberAt(dd) * use;
+      // (the tunnel floor keeps the brightness its baked luminaire light was tuned for: 0.36)
+      const k = (1 - 0.58 * rb) * lampRefl(dAbs) * (inTun ? 0.36 / C.asphalt[1] : sec * laneOil(dAbs, hw)), du = dustAt(dAbs, hw) * (1 - rubberAt(dd));
+      return [C.asphalt[0] * k * f * (1 + 0.13 * du), C.asphalt[1] * k * f * (1 + 0.11 * du), C.asphalt[2] * k * f * (1 + 0.07 * du)];
+    };
     const OFFS = [2.6, 1.7, 1.25, 0.9, 0.55, 0.25, 0, -0.25, -0.55, -0.9, -1.25, -1.7, -2.6];
     const roadCuts = (S, ld) => {
-      const pts = [S.hw, S.hw - 0.12];
+      const pts = [S.hw, S.hw - 0.12, S.hw - 0.5, S.hw - 1.15, S.hw * 0.5 + 0.6, S.hw * 0.5, S.hw * 0.5 - 0.6];
       for (const o of OFFS) pts.push(Math.max(-S.hw + 0.12, Math.min(S.hw - 0.12, ld + o)));
-      pts.push(-S.hw + 0.12, -S.hw);
-      for (let i = 1; i < pts.length; i++) pts[i] = Math.min(pts[i], pts[i - 1]);
+      pts.push(-S.hw * 0.5 + 0.6, -S.hw * 0.5, -S.hw * 0.5 - 0.6, -S.hw + 1.15, -S.hw + 0.5, -S.hw + 0.12, -S.hw);
+      pts.sort((p, q) => q - p);
       return pts;
     };
     const ra = roadCuts(A, lineD0), rb = roadCuts(B, lineD1);
@@ -223,20 +311,31 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     for (let i = 1; i < ra.length - 2; i++) {
       if (ra[i] - ra[i + 1] < 1e-4 && rb[i] - rb[i + 1] < 1e-4) continue;
       const a = P(s0, ra[i]), b = P(s0, ra[i + 1]), c = P(s1, rb[i]), d = P(s1, rb[i + 1]);
-      G.quad4(a, b, c, d, roadCol(ra[i] - lineD0, fa, ra[i]), roadCol(ra[i + 1] - lineD0, fa, ra[i + 1]), roadCol(rb[i] - lineD1, fb, rb[i]), roadCol(rb[i + 1] - lineD1, fb, rb[i + 1]), uvq(ra[i], ra[i + 1]));
+      G.quad4(a, b, c, d, roadCol(ra[i] - lineD0, fa, Math.abs(ra[i]), A.hw, use0, sec0), roadCol(ra[i + 1] - lineD0, fa, Math.abs(ra[i + 1]), A.hw, use0, sec0), roadCol(rb[i] - lineD1, fb, Math.abs(rb[i]), B.hw, use1, sec1), roadCol(rb[i + 1] - lineD1, fb, Math.abs(rb[i + 1]), B.hw, use1, sec1), uvq(ra[i], ra[i + 1]));
     }
     // kerbs: red / white 1 m blocks with a low rounded profile - flush with the road at the
     // inner edge, 3 cm high a third of the way out, 2 cm at the outer edge (with its face)
-    const stripe = (Math.floor(s0) % 2) ? C.red : C.white;
+    // each block is a cast concrete unit: its own slight tone and wear (hash of the block number)
+    const blk = Math.floor(s0), bh = ((Math.sin(blk * 12.9898) * 43758.5453) % 1 + 1) % 1;
+    const stripe = mul((blk % 2) ? C.red : C.white, 0.93 + 0.1 * bh);
     const KH = 0.03, KO = 0.02, KF = 0.32;
+    const KB = inTun ? GP : ch.kerb;
+    // kerb strip between lateral offsets (inner, outer) with heights; u runs 0 (road edge) -> 1
+    const kerbBand = (dIa, dOa, dIb, dOb, uI, uO, col, hI, hO) => {
+      const a = P(s0, dIa, hI), b = P(s0, dOa, hO), c = P(s1, dIb, hI), d = P(s1, dOb, hO);
+      const ua = [[uI, s0], [uO, s0], [uI, s1], [uO, s1]];
+      // (winding: the quad faces up on the left side; on the right the inner edge is on the other side)
+      if (dOa > dIa || dOb > dIb) KB.quad(b, a, d, c, mul(col, fa), [ua[1], ua[0], ua[3], ua[2]], mul(col, fb));
+      else KB.quad(a, b, c, d, mul(col, fa), ua, mul(col, fb));
+    };
     if (A.cl > 0.05 || B.cl > 0.05) {
-      band(A.hw + A.cl * KF, A.hw, B.hw + B.cl * KF, B.hw, stripe, KH, 0, null, GP);
-      band(A.hw + A.cl, A.hw + A.cl * KF, B.hw + B.cl, B.hw + B.cl * KF, mul(stripe, 0.96), KO, KH, null, GP);
+      kerbBand(A.hw, A.hw + A.cl * KF, B.hw, B.hw + B.cl * KF, 0, KF, stripe, 0, KH);
+      kerbBand(A.hw + A.cl * KF, A.hw + A.cl, B.hw + B.cl * KF, B.hw + B.cl, KF, 1, mul(stripe, 0.96), KH, KO);
       band(A.hw + A.cl, A.hw + A.cl, B.hw + B.cl, B.hw + B.cl, mul(stripe, 0.7), 0, KO, null, GP);
     }
     if (A.cr > 0.05 || B.cr > 0.05) {
-      band(-A.hw, -A.hw - A.cr * KF, -B.hw, -B.hw - B.cr * KF, stripe, 0, KH, null, GP);
-      band(-A.hw - A.cr * KF, -A.hw - A.cr, -B.hw - B.cr * KF, -B.hw - B.cr, mul(stripe, 0.96), KH, KO, null, GP);
+      kerbBand(-A.hw, -A.hw - A.cr * KF, -B.hw, -B.hw - B.cr * KF, 0, KF, stripe, 0, KH);
+      kerbBand(-A.hw - A.cr * KF, -A.hw - A.cr, -B.hw - B.cr * KF, -B.hw - B.cr, KF, 1, mul(stripe, 0.96), KH, KO);
       band(-A.hw - A.cr, -A.hw - A.cr, -B.hw - B.cr, -B.hw - B.cr, mul(stripe, 0.7), KO, 0, null, GP);
     }
     // run-off to the barriers, darkening into the foot of the barrier (contact shadow / grime)
@@ -263,8 +362,10 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
       band(A.bl + A.walkL, A.bl, B.bl + B.walkL, B.bl, C.walk, 0.12, 0.12);
       if (pitZone(s0)) {
         band(-A.br, -A.br - 0.4, -B.br, -B.br - 0.4, C.walkEdge, 0.12, 0.12);
-        band(-A.br - 0.4, -A.br - 1.2, -B.br - 0.4, -B.br - 1.2, C.white, 0.005, 0.005);
-        band(-A.br - 1.2, -A.br - 9.5, -B.br - 1.2, -B.br - 9.5, C.pit, 0.005, 0.005);
+        // pit lane: asphalt (darker, little rubber), white edge lines, the fast lane (3.7 m beside
+        // the pit wall) and the working lane in front of the garages, side by side (no overlap)
+        const PL = [[0.4, 0.45, 0], [0.45, 0.57, 1], [0.57, 4.1, 0], [4.1, 4.22, 1], [4.22, 9.33, 0], [9.33, 9.45, 1], [9.45, 9.5, 0]];
+        for (const [o0, o1, w] of PL) band(-A.br - o0, -A.br - o1, -B.br - o0, -B.br - o1, w ? C.white : C.pit, 0.005, 0.005, null, w ? GP : G);
         band(-A.br - 9.5, -A.br - A.walkR, -B.br - 9.5, -B.br - B.walkR, mul(C.walk, 0.9), 0.02, 0.02);
       } else {
         band(-A.br, -A.br - A.walkR, -B.br, -B.br - B.walkR, C.walk, 0.12, 0.12);
@@ -298,14 +399,7 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
         G.quad(a, b, c, d, col, [[d0 / 3, sA / 3], [d1 / 3, sA / 3], [d0 / 3, sB / 3], [d1 / 3, sB / 3]]);
       }
     }
-    // grid slots (staggered) behind the line
-    for (let g = 0; g < 10; g++) {
-      const sg = -8 - g * 8, dd = g % 2 ? -2.4 : 2.4;
-      const s = T.wrapS(sg);
-      const G2 = chunkOf(s).paint;
-      const a = P(s, dd + 1.0, 0.004), b = P(s, dd - 1.0, 0.004), c = P(s + 0.25, dd + 1.0, 0.004), d = P(s + 0.25, dd - 1.0, 0.004);
-      G2.quad(a, b, c, d, C.white, [[(dd + 1) / 3, s / 3], [(dd - 1) / 3, s / 3], [(dd + 1) / 3, (s + 0.25) / 3], [(dd - 1) / 3, (s + 0.25) / 3]]);
-    }
+    // (the grid boxes and numbers are road-detail decals, below)
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -343,7 +437,7 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
       }
     };
     const sprite = (sc, dc, along, across, ang, region, a = 1, rgb = [1, 1, 1]) => {
-      const [u0, v0, u1, v1] = A[region];
+      const [u0, v0, u1, v1] = Array.isArray(region) ? region : A[region];
       const ca = Math.cos(ang), sa = Math.sin(ang);
       const corner = (x, y) => { const ds = x * ca - y * sa, dd = x * sa + y * ca; return P(sc + ds, dc + dd, LIFT + 0.001); };
       const hl = along / 2, hc = across / 2, c4 = [...rgb, a];
@@ -366,6 +460,13 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
       for (const off of [0.83, -0.83]) for (const [j, w, ph] of [[-0.07, 0.42, 0], [0.09, 0.36, 2.1]]) {
         strip(sA + len * (0.30 + 0.08 * rand()), sB, (s) => dAt(s) + off + j + 0.035 * Math.sin(s * 0.13 + ph), w, 'streak', 13 + 4 * rand(), (t) => Math.min(0.9, (0.25 + 0.75 * t) * (0.55 + heavy)));
       }
+      // the whole braking zone along the line: rubber ground in and polished by every stop
+      strip(sA + len * 0.15, sB + 6, (s) => dAt(s), 2.5, 'streak', 11, (t) => Math.min(0.55, 0.12 + 0.43 * t) * (0.6 + heavy));
+      // the odd long skid where a car slid wide under braking (curving off the line)
+      if (heavy > 0.35 && rand() < 0.55) {
+        const s0 = sA + len * (0.45 + 0.3 * rand()), lenS = 14 + rand() * 18, drift = (rand() < 0.5 ? 1 : -1) * (0.8 + rand() * 1.2), base = rand() < 0.5 ? 0.83 : -0.83;
+        for (const tw of [0, -1.66 * Math.sign(base)]) strip(s0, s0 + lenS, (s) => dAt(s) + base + tw + drift * ((s - s0) / lenS) ** 2, 0.24, 'streak', 9, (t) => 0.95 * Math.sin(Math.PI * Math.min(1, t * 1.1)));
+      }
       // lock-up flat spots near the end of heavy stops
       if (heavy > 0.45) {
         const nLock = 1 + Math.floor(rand() * 3);
@@ -382,7 +483,14 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     }
     // resurfaced patches, seams, manholes and gutter grates (not on the grid / in the tunnel)
     const okHere = (s) => !T.inTunnel(s) && !(s > T.L - 100 || s < 8);
-    for (let i = 0; i < 140; i++) {
+    // utility trenches: long saw-cut strips of newer asphalt along a lane, and short ones across
+    for (let i = 0; i < 34; i++) {
+      const sc = rand() * T.L; if (!okHere(sc) || !okHere(sc + 30)) continue;
+      const hw = T.sample(T.halfW, sc);
+      if (rand() < 0.6) { const lane = (rand() < 0.5 ? 1 : -1) * (hw * (0.25 + rand() * 0.5)), lenT = 8 + rand() * 26, wT = 0.5 + rand() * 0.7; strip(sc, sc + lenT, () => lane, wT, 'patchA', lenT, () => 0.95); }
+      else sprite(sc, 0, 0.7 + rand() * 0.6, hw * 2 * (0.4 + rand() * 0.6), (rand() - 0.5) * 0.06, 'patchA', 0.95);
+    }
+    for (let i = 0; i < 220; i++) {
       const sc = rand() * T.L; if (!okHere(sc)) continue;
       const hw = T.sample(T.halfW, sc);
       const crack = rand() < 0.4;
@@ -394,13 +502,90 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
       const sc = rand() * T.L; if (!okHere(sc)) continue;
       const hw = T.sample(T.halfW, sc), side = rand() < 0.5 ? 1 : -1, sl = 25 + rand() * 60;
       strip(sc, sc + sl, () => side * (hw - 1.4 - rand() * 0.001), 0.10, 'seam', 9, () => 0.8);
-      if (rand() < 0.5) { const hw2 = T.sample(T.halfW, sc + sl * 0.5); sprite(sc + sl * 0.5, 0, 0.1, hw2 * 2 - 0.4, 0.02, 'seam', 0.7); }
+      if (rand() < 0.5) { const hw2 = T.sample(T.halfW, sc + sl * 0.5); sprite(sc + sl * 0.5, 0, hw2 * 2 - 0.4, 0.16, Math.PI / 2 + 0.02, 'seam', 0.7); }
     }
     for (let i = 0; i < 46; i++) {
       const sc = rand() * T.L; if (!okHere(sc)) continue;
       const hw = T.sample(T.halfW, sc), side = rand() < 0.5 ? 1 : -1;
       if (rand() < 0.55) sprite(sc, side * (hw - 0.9 - rand() * 1.2), 0.68, 0.68, rand() * 3, 'manhole', 1);
       else sprite(sc, side * (hw - 0.26), 0.82, 0.42, 0, 'grate', 1);
+    }
+    // ---- 2026 track upgrade -------------------------------------------------------------------
+    const WHITE = [1, 1, 1];
+    const straightAt = (s) => Math.abs(T.curv[T.idxOfS(s)]) < 1 / 90;
+    // the starting grid: 20 staggered boxes 8 m apart behind the line (pole on the left), each a
+    // front line with short side lines and its position painted beside it, read from the car
+    {
+      const glyph = (sc, dc, n, h = 0.86) => {
+        const ds = String(n), w = h * 102 / 160;
+        [...ds].forEach((ch, i) => sprite(sc, dc - (i - (ds.length - 1) / 2) * w * 0.95, w, h, -Math.PI / 2, TX.digitRect(+ch), 0.92, WHITE));
+      };
+      for (let g = 0; g < 20; g++) {
+        const sc = T.wrapS(-8 - g * 8), dd = g % 2 ? -2.4 : 2.4;
+        if (!straightAt(sc) || !straightAt(sc - 3)) break;
+        sprite(sc, dd, 0.14, 2.1, 0, 'solid', 0.95, WHITE);
+        for (const sd of [1, -1]) sprite(sc - 0.47, dd + sd * 1.0, 0.94, 0.1, 0, 'solid', 0.95, WHITE);
+        glyph(sc - 0.75, dd + Math.sign(dd) * 1.75, g + 1);
+      }
+    }
+    // pit lane: box boundaries and team bands in the working lane, the speed-limit lines across the
+    // lane at both ends and PIT painted in the fast lane at the entry
+    {
+      const teamCols = [[0.09, 0.13, 0.25], [0.78, 0.06, 0.18], [0.0, 0.63, 0.61], [1.0, 0.5, 0.0], [0.0, 0.44, 0.38], [0.13, 0.58, 0.82], [0.4, 0.57, 1.0], [0.71, 0.73, 0.74], [0.12, 0.25, 1.0], [0.32, 0.89, 0.32]];
+      const brAt = (s) => T.sample(T.barR, s);
+      const sEntry = T.L - 140, sExit = 285, lenPit = T.deltaS(sEntry, sExit);
+      const nBox = Math.floor((lenPit - 40) / 12.5);
+      for (let b = 0; b <= nBox; b++) {
+        const sb = T.wrapS(sEntry + 20 + b * 12.5), br = brAt(sb);
+        sprite(sb, -(br + 6.78), 0.1, 5.05, 0, 'solid', 0.9, WHITE);
+        // the team's box: a painted panel at the garage end where the mechanics stand
+        if (b < nBox) sprite(T.wrapS(sb + 6.25), -(br + 8.55), 4.2, 1.2, 0, 'solid', 0.42, teamCols[Math.floor(b / 2) % teamCols.length]);
+      }
+      for (const sl of [T.wrapS(sEntry + 8), T.wrapS(sExit - 8)]) { const br = brAt(sl); sprite(sl, -(br + 4.95), 0.3, 8.9, 0, 'solid', 0.95, WHITE); }
+      { const sp = T.wrapS(sEntry + 13), br = brAt(sp); sprite(sp, -(br + 2.33), 2.6, 1.3, -Math.PI / 2, 'pitText', 0.9, WHITE); }
+    }
+    // marbles: rubber pellets thrown off the line, on the outside from the apex to the exit
+    for (const z of zones) {
+      const sA = z.start * ds, sB = z.end * ds;
+      if (sB - sA < 25 || T.inTunnel(sB)) continue;
+      const kApex = z.end, sgn = -Math.sign(T.curv[kApex] || 1);
+      const mA = sB - 8, mB = sB + 30 + 20 * rand();
+      if (T.inTunnel(mB)) continue;
+      strip(mA, mB, (s) => dAt(s) + sgn * (2.25 + 0.2 * Math.sin(s * 0.21)), 1.5, 'marbles', 7 + 3 * rand(), (t) => 0.85 * Math.sin(Math.PI * Math.min(1, t * 1.15)));
+    }
+    // the everyday road showing through: worn lane dashes on the wide avenues, painted-over zebra
+    // crossings, oil stains where cars stand in normal traffic
+    const cS = (id) => T.corners.find((c) => c.id === id).s;
+    for (const [a, b] of [[cS('ste-devote') + 60, cS('massenet') - 50], [cS('chicane') + 70, cS('tabac') - 60], [T.L - 120, T.L - 40]]) {
+      if (T.deltaS(a, b) < 20) continue;
+      for (const sd of [1, -1]) {
+        const hw = T.sample(T.halfW, (a + b) / 2);
+        strip(a, b, () => sd * hw * 0.34, 0.14, 'ghostDash', 6, () => 0.9);
+      }
+    }
+    for (const [id, off] of [['beau-rivage', 35], ['casino', 70], ['tabac', -75], ['rascasse', 55], ['portier', -60]]) {
+      const sc = T.wrapS(cS(id) + off); if (!okHere(sc)) continue;
+      const hw = T.sample(T.halfW, sc);
+      sprite(sc, 0, 2.8, hw * 2 - 0.8, 0, 'ghostZebra', 0.75);
+    }
+    for (let i = 0; i < 18; i++) {
+      const sc = rand() * T.L; if (!okHere(sc)) continue;
+      const hw = T.sample(T.halfW, sc), dc = (rand() * 2 - 1) * (hw - 1.2);
+      sprite(sc, dc, 0.8 + rand() * 1.6, 0.6 + rand() * 1.0, rand() * 3, 'oil', 0.5 + rand() * 0.35);
+    }
+    // the sealed joints across the road where one resurfaced section meets the next
+    for (const q of sections) {
+      const sc = q.s0; if (!okHere(sc)) continue;
+      const hw = T.sample(T.halfW, sc);
+      sprite(sc, 0, hw * 2 + 0.1, 0.16, Math.PI / 2, 'seam', 0.75);       // (the seam runs along u: turned across the road)
+    }
+    // gutter drains along the foot of the barriers (where there is a gutter)
+    for (let s = 6; s < T.L; s += 18 + rand() * 14) {
+      if (!okHere(s)) continue;
+      for (const sd of [1, -1]) {
+        const k = T.idxOfS(s), hw = T.halfW[k], bar = sd > 0 ? T.barL[k] : T.barR[k], curb = sd > 0 ? T.curbL[k] : T.curbR[k];
+        if (bar - hw - curb > 0.85 && rand() < 0.55) sprite(s, sd * (bar - 0.16), 0.8, 0.3, 0, 'grate', 0.95);
+      }
     }
     for (const g of groups) {
       if (!g || !g.p.length) continue;
@@ -732,6 +917,7 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     };
     add(ch.ground, M.ground, { receive: true, name: 'ground' });
     add(ch.paint, M.paint, { receive: true, name: 'roadPaint' });
+    add(ch.kerb, M.kerb, { receive: true, name: 'kerbs' });
     add(ch.tground, M.tunnelGround, { name: 'tunnelGround' });
     add(ch.tpaint, M.tunnelPaint, { name: 'tunnelPaint' });
     add(ch.barrier, M.barrier, { receive: true, name: 'barriers' });
@@ -794,5 +980,8 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     }
   }
 
+  // casters of the static sun shadow: the barriers (their shadow lies along the road edge), the
+  // start gantry and the marker boards (High / Medium)
+  if (!lo) group.traverse((o) => { if (o.isMesh && (o.name === 'barriers' || o.material === M.gantry || (o.material && o.material.map === tex.markers))) o.layers.enable(SUN_SHADOW_LAYER); });
   return { group, materials: M, textures: tex, tunnelShadow };
 }

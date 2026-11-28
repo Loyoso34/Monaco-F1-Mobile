@@ -126,12 +126,15 @@ async function setup(M) {
   const shadeT0 = performance.now();
   const shade = M.shade.buildShade(track, sc.buildings.concat(sc.shadeExtra || []), sc.groundAt, sc.sunDir, { maxGround: sc.groundMax });
   {
-    const shadeMeshes = [];
-    tm.group.traverse((o) => { if (o.isMesh && ['ground', 'roadPaint', 'barriers', 'fence', 'roadDetail'].includes(o.name)) shadeMeshes.push(o); });
-    M.shade.bakeShadeIntoMeshes(shadeMeshes, shade.shadeAt);
-    // the static sun shadow of the city (High / Medium); on Low the street life takes the baked
-    // shade table per instance instead
-    if (!sc.bakeShadow(renderer, scene)) sc.streetLife.applyShade(shade.shadeAt);
+    // the static sun shadow map (High / Medium) shades the city, the street life and the circuit
+    // (road, kerbs, marks, barriers, fences); on Low the shade table is baked into the circuit's
+    // vertex colours and the street life's instances instead
+    if (!sc.bakeShadow(renderer, scene)) {
+      const shadeMeshes = [];
+      tm.group.traverse((o) => { if (o.isMesh && ['ground', 'roadPaint', 'kerbs', 'barriers', 'fence', 'roadDetail'].includes(o.name)) shadeMeshes.push(o); });
+      M.shade.bakeShadeIntoMeshes(shadeMeshes, shade.shadeAt);
+      sc.streetLife.applyShade(shade.shadeAt);
+    }
   }
   const carShade = M.shade.carShadeTable(track, shade.shadeAt);
   const shadeMs = performance.now() - shadeT0;

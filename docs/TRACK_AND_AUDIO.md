@@ -83,28 +83,55 @@ mesh, the scenery and the automated inspection all use this one corridor.
 
 ## Road surface (`js/textures.js`, `js/trackmesh.js`)
 
-* **Asphalt:** one 3 m tile at 1,024 px (≈ 2.9 mm / px): dark bitumen binder with fine sand and
-  ~11,000 aggregate stones of 2.4–9.6 mm in three greys (some polished), seamless. A matching
-  **normal map** (stone relief) and **roughness map** (binder 0.95, polished stone tops ~0.62)
-  drive a PBR material with high overall roughness, so the road never looks wet or glossy.
-* **No visible tiling:** a 256 px tileable value-noise texture is sampled at two scales
-  (≈ 40 m and ≈ 10 m) in the road shader and multiplies the albedo by 0.82–1.14, giving
-  laid-section and wear variation that breaks the 3 m repeat.
-* **Rubber on the racing line:** the road colour varies per vertex across the lap with two soft
-  bands under the tyre tracks (±0.8 m from the line, σ 0.42 m) on a wider faint band, lighter
-  between them — no hard stripes.
+* **Asphalt:** one 1.5 m tile at 1,024 px (≈ 1.5 mm / px): a very dark aged-bitumen binder with
+  sand, and crushed aggregate in three sizes - coarse 5–10 mm, medium 2.5–5 mm, fines 0.8–2.5 mm,
+  ~20,000 stones - drawn as irregular faceted polygons (not discs) in a limestone / granite /
+  quartz / basalt mix of greys, warm beiges, pale quartz and near-black, with worn tops polished
+  smooth and hairline cracks wandering through the binder around the stones. Matching **normal
+  map** (stones proud, cracks sunken) and **roughness map** (binder 0.97, polished tops ~0.6).
+* **No visible tiling, near or far:** the road shader samples the texture set twice - the
+  second time rotated 37°, scaled 0.71 and offset - and blends the two by a smooth noise field
+  (~9 m features), so neither the 1.5 m tile nor the blend repeats visibly; a 40 m / 10 m macro
+  field varies the age of the surface (older: lighter, warmer, rougher; newer: darker, cooler),
+  and a **street-grime** layer (512 px over 16 m, also sampled twice) adds the mid-scale life of a
+  city street: oily patches where cars stand, dry dust, drips and faint lane streaks (oily
+  patches are a little smoother).
+* **Resurfaced sections:** the lap is relaid in 40–140 m sections of different age (tone
+  0.86–1.12), each meeting the next at a sealed **joint across the road**.
+* **Rubber on the racing line:** two soft tyre bands (±0.82 m, σ 0.5 m) on a wider band, darker
+  by up to ~58 % and laid harder where the line is used hardest (braking zones and corners,
+  from the racing-line speed profile); the laid rubber has a faint sheen (lower roughness). Off
+  the line the surface pales towards the edges (dust nothing cleans), and a faint drip line runs
+  down the middle of each everyday traffic lane.
 * **Generated marks** (`roadDetail` meshes, one per ~600 m, alpha-blended with polygon offset —
-  no z-fighting): front-tyre **braking streaks** in every braking zone found in the racing-line
-  speed profile, darker towards the turn-in and scaled with the speed lost; **lock-up flat-spot
-  marks** near the end of the heavy stops; rear-tyre **traction lines** out of the corners,
-  fading as the car straightens; **saw-cut repair patches** with sealed joints; **crack-seal
-  "tar snakes"**; transverse and longitudinal **seams**; **manhole covers** and **gutter
-  grates** near the edges. Not on the grid or in the tunnel.
-* **Paint:** kerbs, edge lines, the start / finish chequers and grid boxes use their own
-  paint texture (paint film with aggregate pits, rubber scuffs, soft dirt), smoother than the
-  asphalt but keeping some of its relief; kerb red is a deep, saturated paint red.
+  no z-fighting): each **braking zone** ground in and polished along the line, front-tyre
+  **braking streaks** darker towards the turn-in and scaled with the speed lost, the odd **long
+  skid** curving off the line, **lock-up flat spots** near the end of the heavy stops, rear-tyre
+  **traction lines** out of the corners, **marbles** (shed rubber) on the outside from the apex
+  to the exit; **saw-cut repair patches** (newer, darker) and **utility trenches** along and
+  across the lanes, **crack-seal "tar snakes"**, seams, **oil stains**, **manhole covers**, road
+  edge grates and **gutter drains** along the barriers; and the everyday road showing through:
+  **ghost lane dashes** on the wide avenues and **painted-over zebra crossings**.
+* **Shadows on the road:** on High and Medium the static sun-shadow map (below) falls on the
+  asphalt, kerbs, marks and barriers: building, tree, palm, lamp-post, bridge, gantry and
+  barrier shadows lie on the road with their real shapes (previously a per-vertex shade every
+  1–2 m); Low keeps the baked shade.
+* **Kerbs:** cast concrete blocks, 1 m each, red / white, in a rounded profile (flush with the
+  road, 3 cm high a third of the way out, 2 cm at the outer face). Each block has its own tone
+  and a texture across its width: the joint to the next block, black tyre rubber over the inner
+  half, paint chipped to the grey concrete, grime and dust gathering towards the outer edge.
+* **Markings:** white edge lines and the start / finish chequers in a paint film with aggregate
+  pits and rubber scuffs; **the grid**: 20 staggered boxes 8 m apart (pole on the left) - a front
+  line with short side lines and the position painted beside it, readable from the car; **the
+  pit lane**: its own darker asphalt, edge lines, the fast lane beside the pit wall and the
+  working lane in front of the garages with each team's box boundaries and painted panels, the
+  speed-limit lines across the lane at both ends and PIT painted at the entry.
 
-![Braking zone before the Nouvelle Chicane: braking streaks, lock-up marks, rubbered line](img/road-braking-zone.webp)
+Before / after the 2026 track-surface upgrade, same cameras:
+
+![Asphalt: the Nouvelle Chicane braking zone from above, Beau Rivage low along the road, Casino Square close, the Sainte Dévote braking zone](img/track-surface.webp)
+![Markings: the grid and pit lane from above, the start line and pole box, kerbs at the Nouvelle Chicane and La Rascasse](img/track-markings.webp)
+![Onboard at racing speed: T-cam at Sainte Dévote and the Nouvelle Chicane, driver's eye at the Casino and the Swimming Pool](img/track-onboard.webp)
 
 ## Barriers, fences and grandstands (`js/textures.js`, `js/trackmesh.js`, `js/scenery.js`)
 

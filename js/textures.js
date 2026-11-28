@@ -39,53 +39,151 @@ export function roadPaint(size = 512) {
   return tex(c, { aniso: 8 });
 }
 
-// Street-circuit asphalt (one tile = 3 m): dense aggregate (2-9 mm stones of several greys) in
-// a dark bitumen binder, fine sand, polished high spots; with a matching normal map (stone
-// relief) and roughness map (binder rougher, polished stone tops smoother). Neutral grey: the
-// road bands tint it with vertex colours.
+// Street-circuit asphalt (one tile = 1.5 m, 1024 px: ~1.5 mm per pixel - drawn with repeat 2 on
+// the road's 3 m uv): a dark bitumen binder
+// with sand and fines, aggregate in three sizes as irregular polygons (crushed stone, not discs)
+// in the greys, warm beiges and near-blacks of a limestone / granite / basalt mix, worn tops
+// polished smooth by tyres, and a few hairline cracks in the binder. Matching normal map (stones
+// stand proud of the binder, cracks sunken) and roughness map (binder rough, polished stone tops
+// smoother). Stored in sRGB; the road's vertex colours carry the rubber and the lap position.
 export function asphaltSet(size = 1024) {
   const N = size, r = rng(1234);
-  const h = new Float32Array(N * N), col = new Float32Array(N * N), rough = new Float32Array(N * N);
-  // binder + sand
-  for (let i = 0; i < N * N; i++) { const n = r(); col[i] = 0.25 + n * 0.07; h[i] = n * 0.15; rough[i] = 0.95; }
-  // stones: soft-edged discs (wrap-around so the tile is seamless)
-  const px = N / 3;                                  // pixels per metre
-  const stones = Math.round(N * N * 0.0105);
-  for (let k = 0; k < stones; k++) {
-    const cx = r() * N, cy = r() * N;
-    const rad = (0.0012 + Math.pow(r(), 2.2) * 0.0036) * px;     // 2.4 - 9.6 mm diameter
-    const tone = r() < 0.16 ? 0.74 + r() * 0.16 : r() < 0.55 ? 0.50 + r() * 0.14 : 0.33 + r() * 0.10;
-    const polish = r() < 0.35;
-    const e = 0.75 + r() * 0.5;                      // elongation
-    const ang = r() * Math.PI;
-    const ca = Math.cos(ang), sa = Math.sin(ang);
-    const R = Math.ceil(rad * 1.6);
+  const h = new Float32Array(N * N), cr = new Float32Array(N * N), cg = new Float32Array(N * N), cb = new Float32Array(N * N), rough = new Float32Array(N * N);
+  // binder (aged bitumen, very dark warm grey) with sand: a little lighter where the sand shows
+  for (let i = 0; i < N * N; i++) {
+    const n = r(), sand = r() < 0.22 ? 0.06 + r() * 0.08 : 0;
+    const v = 0.17 + n * 0.05 + sand;
+    cr[i] = v * 1.02; cg[i] = v; cb[i] = v * 0.97; h[i] = n * 0.12 + sand; rough[i] = 0.97;
+  }
+  const px = N / 1.5;                                // pixels per metre
+  const wrap = (q) => ((q % N) + N) % N;
+  // one crushed stone: an irregular polygon (radius modulated round the outline), soft-shouldered
+  const stone = (cx, cy, rad, tone, polish) => {
+    const k1 = 2 + Math.floor(r() * 3), k2 = 5 + Math.floor(r() * 3), p1 = r() * 6.28, p2 = r() * 6.28, a1 = 0.10 + r() * 0.14, a2 = 0.05 + r() * 0.08;
+    const e = 0.7 + r() * 0.6, ang = r() * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang);
+    const R = Math.ceil(rad * 1.7 * Math.max(1, e));
+    const lit = 0.9 + r() * 0.25;
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      const u = (dx * ca + dy * sa) / (rad * e), v = (-dx * sa + dy * ca) / rad;
-      const d2 = u * u + v * v;
-      if (d2 > 1) continue;
-      const x = ((Math.floor(cx) + dx) % N + N) % N, y = ((Math.floor(cy) + dy) % N + N) % N, i = y * N + x;
-      const top = Math.sqrt(1 - d2);
-      col[i] = col[i] * (1 - top * 0.9) + tone * top * 0.9;
-      h[i] = Math.max(h[i], 0.25 + top * 0.75);
-      rough[i] = polish ? 0.62 + (1 - top) * 0.3 : 0.86;
+      const u = (dx * ca + dy * sa) / e, v = -dx * sa + dy * ca;
+      const th = Math.atan2(v, u), rr = Math.hypot(u, v) / (rad * (1 + a1 * Math.sin(k1 * th + p1) + a2 * Math.sin(k2 * th + p2)));
+      if (rr > 1) continue;
+      const i = wrap(Math.floor(cy) + dy) * N + wrap(Math.floor(cx) + dx);
+      const top = Math.min(1, (1 - rr) * 3.2);      // flat-topped with a short shoulder
+      const shade = 1 - 0.18 * (u / rad) * 0.5 + 0.1 * (v / rad) * 0.5;   // faceted: one side catches the light
+      const t = top * 0.94;
+      cr[i] = cr[i] * (1 - t) + tone[0] * lit * shade * t; cg[i] = cg[i] * (1 - t) + tone[1] * lit * shade * t; cb[i] = cb[i] * (1 - t) + tone[2] * lit * shade * t;
+      h[i] = Math.max(h[i], 0.3 + top * 0.7);
+      rough[i] = polish ? 0.58 + (1 - top) * 0.32 : 0.84 + (1 - top) * 0.1;
+    }
+  };
+  const tones = () => {
+    const q = r();
+    if (q < 0.48) { const g = 0.38 + r() * 0.22; return [g, g, g * 1.01]; }                    // grey limestone / granite
+    if (q < 0.72) { const g = 0.46 + r() * 0.2; return [g * 1.06, g, g * 0.88]; }               // warm beige
+    if (q < 0.86) { const g = 0.62 + r() * 0.18; return [g, g, g * 0.98]; }                    // pale quartz
+    const g = 0.2 + r() * 0.08; return [g, g, g * 1.02];                                      // basalt
+  };
+  // coarse (5-10 mm), medium (2.5-5 mm), fines (0.8-2.5 mm)
+  for (const [count, d0, d1] of [[Math.round(N * N * 0.0021), 0.005, 0.010], [Math.round(N * N * 0.0062), 0.0025, 0.005], [Math.round(N * N * 0.0105), 0.0008, 0.0025]]) {
+    for (let k = 0; k < count; k++) {
+      const dia = d0 + Math.pow(r(), 1.6) * (d1 - d0);
+      stone(r() * N, r() * N, dia * px / 2, tones(), r() < 0.38);
     }
   }
-  // fine speckle and a little oil darkening
-  for (let i = 0; i < N * N; i++) { col[i] *= 0.94 + r() * 0.12; }
+  // hairline cracks in the binder (sunken, dark), wandering, a few per tile
+  for (let k = 0; k < 7; k++) {
+    let x = r() * N, y = r() * N, a = r() * 6.28;
+    const len = 60 + r() * 220;
+    for (let j = 0; j < len; j++) {
+      a += (r() - 0.5) * 0.5; x += Math.cos(a); y += Math.sin(a);
+      for (const [ox, oy] of [[0, 0], [1, 0], [0, 1]]) {
+        const i = wrap(Math.floor(y) + oy) * N + wrap(Math.floor(x) + ox);
+        if (h[i] > 0.45) continue;                  // around the stones, not through them
+        cr[i] *= 0.55; cg[i] *= 0.55; cb[i] *= 0.55; h[i] = 0; rough[i] = 1;
+      }
+    }
+  }
+  // fine speckle
+  for (let i = 0; i < N * N; i++) { const f = 0.94 + r() * 0.12; cr[i] *= f; cg[i] *= f; cb[i] *= f; }
+  // normalise so the mean grey matches the previous surface (vertex colours were tuned to it)
+  let mean = 0; for (let i = 0; i < N * N; i++) mean += cg[i]; mean /= N * N;
+  const norm = 0.385 / mean;
   const mk = (fill) => { const c = canvas(N, N), x = c.getContext('2d'); const img = x.createImageData(N, N); fill(img.data); x.putImageData(img, 0, 0); return c; };
-  const mapC = mk((d) => { for (let i = 0; i < N * N; i++) { const v = Math.max(0, Math.min(255, col[i] * 255)); d[i * 4] = v; d[i * 4 + 1] = v; d[i * 4 + 2] = Math.min(255, v + 4); d[i * 4 + 3] = 255; } });
+  const to8 = (v) => Math.max(0, Math.min(255, v * 255));
+  const mapC = mk((d) => { for (let i = 0; i < N * N; i++) { d[i * 4] = to8(cr[i] * norm); d[i * 4 + 1] = to8(cg[i] * norm); d[i * 4 + 2] = to8(cb[i] * norm); d[i * 4 + 3] = 255; } });
   const nrmC = mk((d) => {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const i = y * N + x;
       const dx = h[y * N + (x + 1) % N] - h[y * N + (x - 1 + N) % N];
       const dy = h[((y + 1) % N) * N + x] - h[((y - 1 + N) % N) * N + x];
-      const nx = -dx * 1.6, ny = dy * 1.6, l = Math.hypot(nx, ny, 1);
+      const nx = -dx * 1.7, ny = dy * 1.7, l = Math.hypot(nx, ny, 1);
       d[i * 4] = (nx / l * 0.5 + 0.5) * 255; d[i * 4 + 1] = (ny / l * 0.5 + 0.5) * 255; d[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; d[i * 4 + 3] = 255;
     }
   });
   const roughC = mk((d) => { for (let i = 0; i < N * N; i++) { const v = rough[i] * 255; d[i * 4] = v; d[i * 4 + 1] = v; d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
-  return { map: tex(mapC, { aniso: 16 }), normalMap: tex(nrmC, { srgb: false, aniso: 16 }), roughnessMap: tex(roughC, { srgb: false, aniso: 16 }) };
+  const out = { map: tex(mapC, { aniso: 16 }), normalMap: tex(nrmC, { srgb: false, aniso: 16 }), roughnessMap: tex(roughC, { srgb: false, aniso: 16 }) };
+  for (const t of Object.values(out)) t.repeat.set(2, 2);
+  return out;
+}
+
+// Kerb block (one 1 m block along v, the kerb's width across u, inner edge at u = 0): a smooth
+// concrete block under a painted film (white; red kerbs are tinted by vertex colour), the joint
+// to the next block, black rubber laid by the tyres over the inner half, paint worn through to the
+// grey concrete in chips, and grime / dust gathered towards the outer edge.
+export function kerbTexture(size = 512) {
+  const N = size, r = rng(2718), c = canvas(N, N), x = c.getContext('2d');
+  const img = x.createImageData(N, N);
+  for (let y = 0; y < N; y++) for (let xx = 0; xx < N; xx++) {
+    const i = (y * N + xx) * 4;
+    let v = 232 + (r() - 0.5) * 14;
+    if (r() < 0.035) v -= 40 + r() * 60;                        // aggregate pits through the film
+    img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v - 3; img.data[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  // paint worn through to the concrete in chips (more at the inner edge where the tyres run)
+  for (let k = 0; k < 90; k++) {
+    const u = Math.pow(r(), 1.8) * N, v = r() * N, w = 3 + r() * 16, hh = 2 + r() * 10;
+    x.fillStyle = `rgba(150,148,142,${0.35 + r() * 0.4})`; x.beginPath(); x.ellipse(u, v, w, hh, r() * 3, 0, Math.PI * 2); x.fill();
+  }
+  // tyre rubber along the block over the inner ~55 % (streaks along v), heavier at the very edge
+  for (let k = 0; k < 420; k++) {
+    const u = Math.pow(r(), 1.5) * N * 0.62, len = 30 + r() * 220, v0 = r() * N;
+    x.fillStyle = `rgba(22,22,24,${0.04 + r() * 0.12 * (1 - u / (N * 0.62))})`;
+    x.fillRect(u, v0, 1.5 + r() * 5, len); if (v0 + len > N) x.fillRect(u, v0 - N, 1.5 + r() * 5, len);
+  }
+  // grime and dust towards the outer edge
+  const g = x.createLinearGradient(0, 0, N, 0);
+  g.addColorStop(0, 'rgba(60,58,54,0)'); g.addColorStop(0.7, 'rgba(60,58,54,0.04)'); g.addColorStop(1, 'rgba(70,66,58,0.26)');
+  x.fillStyle = g; x.fillRect(0, 0, N, N);
+  // the joint between blocks (v = 0 / 1): a dark sealed gap with a slightly chipped arris
+  x.fillStyle = 'rgba(20,20,22,0.9)'; x.fillRect(0, 0, N, 4); x.fillRect(0, N - 2, N, 2);
+  x.fillStyle = 'rgba(120,118,112,0.5)'; x.fillRect(0, 4, N, 3); x.fillRect(0, N - 5, N, 3);
+  return tex(c, { aniso: 16 });
+}
+
+// Street grime (512 px tile, laid over 16 m of road, grey around 0.5 = neutral): soft dark oily
+// blotches where cars stand and drip, pale dry dust, faint streaks along the lanes and scattered
+// drips - the mid-scale (0.3-4 m) unevenness that makes a city street look used. Tileable.
+export function grimeTexture(size = 512) {
+  const N = size, r = rng(8080), c = canvas(N, N), x = c.getContext('2d');
+  x.fillStyle = 'rgb(128,128,128)'; x.fillRect(0, 0, N, N);
+  const blob = (cx, cy, rad, col, a) => {
+    for (const [ox, oy] of [[0, 0], [N, 0], [-N, 0], [0, N], [0, -N], [N, N], [-N, -N], [N, -N], [-N, N]]) {
+      const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, rad);
+      g.addColorStop(0, `rgba(${col},${col},${col},${a})`); g.addColorStop(0.6, `rgba(${col},${col},${col},${a * 0.45})`); g.addColorStop(1, `rgba(${col},${col},${col},0)`);
+      x.fillStyle = g; x.fillRect(cx + ox - rad, cy + oy - rad, rad * 2, rad * 2);
+    }
+  };
+  const px = N / 16;                                   // pixels per metre
+  for (let k = 0; k < 70; k++) blob(r() * N, r() * N, (0.6 + r() * 2.6) * px, 40, 0.22 + r() * 0.2);      // oily / damp darkening
+  for (let k = 0; k < 55; k++) blob(r() * N, r() * N, (0.8 + r() * 3.4) * px, 205, 0.12 + r() * 0.14);    // dry dust
+  for (let k = 0; k < 240; k++) blob(r() * N, r() * N, (0.08 + r() * 0.3) * px, 30, 0.35 + r() * 0.3);    // drips
+  // faint streaks along the lanes (v = along the road)
+  for (let k = 0; k < 60; k++) {
+    const u = r() * N, w = (0.05 + r() * 0.25) * px, l = (2 + r() * 10) * px, v0 = r() * N, v = r() < 0.5 ? 70 : 170;
+    x.fillStyle = `rgba(${v},${v},${v},${0.05 + r() * 0.08})`; x.fillRect(u, v0, w, l); if (v0 + l > N) x.fillRect(u, v0 - N, w, l);
+  }
+  return tex(c, { srgb: false, aniso: 4 });
 }
 
 // Low-frequency tileable value noise (grey), used to break up texture repetition at a 40 m scale.
@@ -113,26 +211,36 @@ export function macroNoise(size = 256) {
 //   0: tyre streaks (rubber / braking) 1024 x 256 — long streak with broken texture
 //   1: asphalt patches (2 variants) 512 x 256 each — darker newer asphalt, ragged edges
 //   2: seam / crack sealant line 1024 x 128 and a manhole cover 256 + drain grate 256
+//   (top half, 2026 track upgrade)
+//   digits 0-9 for the grid positions (white paint, 10 cells of 102 x 160), rubber marbles
+//   thrown off the line (1024 x 128), worn ghosts of the everyday road markings - lane dashes
+//   (1024 x 64) and a painted-over zebra crossing (512 x 256) - the PIT lettering (512 x 256),
+//   a chevron (256 x 256) and an oil stain (256 x 256)
 export const ROAD_ATLAS = {
-  streak: [0, 0, 1, 0.25], patchA: [0, 0.25, 0.5, 0.5], patchB: [0.5, 0.25, 1, 0.5],
-  seam: [0, 0.5, 1, 0.625], manhole: [0, 0.625, 0.25, 0.875], grate: [0.25, 0.625, 0.5, 0.875], lock: [0.5, 0.625, 1, 0.875],
+  streak: [0, 0, 1, 0.125], patchA: [0, 0.125, 0.5, 0.25], patchB: [0.5, 0.125, 1, 0.25],
+  seam: [0, 0.25, 1, 0.3125], manhole: [0, 0.3125, 0.25, 0.4375], grate: [0.25, 0.3125, 0.5, 0.4375], lock: [0.5, 0.3125, 1, 0.4375],
+  digits: [0, 0.921875, 0.99609, 1], marbles: [0, 0.859375, 1, 0.921875], ghostDash: [0, 0.828125, 1, 0.859375],
+  ghostZebra: [0, 0.703125, 0.5, 0.828125], pitText: [0.5, 0.703125, 1, 0.828125], chevron: [0, 0.578125, 0.25, 0.703125], oil: [0.25, 0.578125, 0.5, 0.703125],
+  solid: [0.5078, 0.5859, 0.5547, 0.6094],     // fresh line paint (inset so mipmaps stay inside)
 };
+// one digit's cell inside the digits row
+export function digitRect(d) { const [u0, v0, u1, v1] = ROAD_ATLAS.digits; const w = (u1 - u0) / 10; return [u0 + d * w, v0, u0 + (d + 1) * w, v1]; }
 export function roadDetailAtlas() {
-  const S = 1024, c = canvas(S, S), x = c.getContext('2d'), r = rng(4321);
-  x.clearRect(0, 0, S, S);
-  // atlas rows use canvas y from the top: v (flipY) = 1 - y / S
-  const rect = (k) => { const [u0, v0, u1, v1] = ROAD_ATLAS[k]; return [u0 * S, (1 - v1) * S, (u1 - u0) * S, (v1 - v0) * S]; };
+  const S = 1024, SH = 2048, c = canvas(S, SH), x = c.getContext('2d'), r = rng(4321);
+  x.clearRect(0, 0, S, SH);
+  // atlas rows use canvas y from the top: v (flipY) = 1 - y / SH
+  const rect = (k) => { const [u0, v0, u1, v1] = ROAD_ATLAS[k]; return [u0 * S, (1 - v1) * SH, (u1 - u0) * S, (v1 - v0) * SH]; };
   // tyre streak: dark rubber, density varying along the length, frayed edges
   {
     const [X, Y, W, H] = rect('streak');
     const g = x.createLinearGradient(0, Y, 0, Y + H);
-    g.addColorStop(0, 'rgba(12,12,14,0)'); g.addColorStop(0.22, 'rgba(12,12,14,0.16)'); g.addColorStop(0.5, 'rgba(10,10,12,0.34)'); g.addColorStop(0.78, 'rgba(12,12,14,0.16)'); g.addColorStop(1, 'rgba(12,12,14,0)');
+    g.addColorStop(0, 'rgba(12,12,14,0)'); g.addColorStop(0.22, 'rgba(12,12,14,0.24)'); g.addColorStop(0.5, 'rgba(10,10,12,0.5)'); g.addColorStop(0.78, 'rgba(12,12,14,0.24)'); g.addColorStop(1, 'rgba(12,12,14,0)');
     x.fillStyle = g; x.fillRect(X, Y, W, H);
     // rubber grain: thin longitudinal scrubs, denser in the middle of the tyre path
     for (let k = 0; k < 5200; k++) {
       const t = r(), off = (r() + r() + r() - 1.5) / 1.5;      // ~triangular across the path
       const yy = Y + H * (0.5 + off * 0.42);
-      x.fillStyle = `rgba(10,10,12,${(0.04 + r() * 0.10) * (1 - Math.abs(off) * 0.7)})`;
+      x.fillStyle = `rgba(10,10,12,${(0.06 + r() * 0.16) * (1 - Math.abs(off) * 0.7)})`;
       x.fillRect(X + t * W, yy, 6 + r() * 46, 0.6 + r() * 1.6);
     }
     // lighter gaps where the deposit is broken
@@ -142,7 +250,7 @@ export function roadDetailAtlas() {
   {
     const [X, Y, W, H] = rect('patchA');
     const pad = 10, x0 = X + pad, y0 = Y + pad, w = W - 2 * pad, h = H - 2 * pad;
-    x.fillStyle = 'rgba(22,22,25,0.30)'; x.fillRect(x0, y0, w, h);
+    x.fillStyle = 'rgba(18,18,21,0.46)'; x.fillRect(x0, y0, w, h);
     for (let i = 0; i < 5200; i++) {
       const v = 30 + r() * 70; x.fillStyle = `rgba(${v},${v},${v + 3},${0.10 + r() * 0.18})`;
       x.fillRect(x0 + r() * w, y0 + r() * h, 1 + r() * 2, 1 + r() * 2);
@@ -167,7 +275,7 @@ export function roadDetailAtlas() {
     const [X, Y, W, H] = rect('patchB');
     x.save(); x.beginPath(); x.rect(X + 4, Y + 4, W - 8, H - 8); x.clip();
     const fade = x.createRadialGradient(X + W / 2, Y + H / 2, 10, X + W / 2, Y + H / 2, W * 0.52);
-    fade.addColorStop(0, 'rgba(150,150,152,0.07)'); fade.addColorStop(1, 'rgba(150,150,152,0)');
+    fade.addColorStop(0, 'rgba(160,158,152,0.16)'); fade.addColorStop(1, 'rgba(160,158,152,0)');
     x.fillStyle = fade; x.fillRect(X, Y, W, H);
     const snake = (sx, sy, ang, len, wid, depth) => {
       x.strokeStyle = 'rgba(6,6,8,0.82)'; x.lineWidth = wid; x.lineCap = 'round'; x.lineJoin = 'round';
@@ -220,6 +328,83 @@ export function roadDetailAtlas() {
       const a = (t < 0.06 ? t / 0.06 : 1 - (t - 0.06) / 0.94 * 0.85) * (0.12 + r() * 0.3);
       x.fillStyle = `rgba(6,6,8,${a})`;
       x.fillRect(X + t * W, yy, 6 + r() * 22, 1 + r() * 3);
+    }
+  }
+  // grid position digits: white road paint in a condensed sans, with pits where the paint is
+  // worn and tyre rubber smudged over it
+  {
+    const [X, Y, W, H] = rect('digits'), cw = W / 10;
+    for (let d = 0; d < 10; d++) {
+      const cx = X + d * cw;
+      x.save(); x.beginPath(); x.rect(cx + 2, Y + 2, cw - 4, H - 4); x.clip();
+      x.fillStyle = 'rgba(244,244,240,1)'; x.font = `700 ${Math.round(H * 0.92)}px "Arial Narrow", Arial, Helvetica, sans-serif`;
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(d), cx + cw / 2, Y + H * 0.54);
+      x.globalCompositeOperation = 'destination-out';
+      for (let k = 0; k < 160; k++) { x.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.5})`; x.fillRect(cx + r() * cw, Y + r() * H, 1 + r() * 3, 1 + r() * 3); }
+      x.globalCompositeOperation = 'source-over';
+      x.restore();
+    }
+  }
+  // marbles: small pellets of rubber shed by the tyres, gathered off the line in the corners
+  {
+    const [X, Y, W, H] = rect('marbles');
+    for (let k = 0; k < 2600; k++) {
+      const off = (r() + r() + r()) / 3, py = Y + H * (0.08 + 0.84 * off), rad = 0.6 + Math.pow(r(), 2) * 2.4;
+      x.fillStyle = `rgba(14,14,15,${0.45 + r() * 0.5})`; x.beginPath(); x.arc(X + r() * W, py, rad, 0, Math.PI * 2); x.fill();
+    }
+    // the fine dust of worn rubber the pellets sit in
+    const gg = x.createLinearGradient(0, Y, 0, Y + H);
+    gg.addColorStop(0, 'rgba(20,20,22,0)'); gg.addColorStop(0.5, 'rgba(20,20,22,0.16)'); gg.addColorStop(1, 'rgba(20,20,22,0)');
+    x.fillStyle = gg; x.fillRect(X, Y, W, H);
+  }
+  // ghost lane dashes: the everyday white lane markings, ground off / painted over for the race
+  // and still faintly visible (3 m dash, 3 m gap over the 6 m cell)
+  {
+    const [X, Y, W, H] = rect('ghostDash');
+    for (let k = 0; k < 1400; k++) {
+      const u = r() * 0.5, a = 0.05 + r() * 0.22;
+      x.fillStyle = `rgba(235,235,230,${a})`; x.fillRect(X + u * W, Y + H * 0.3 + r() * H * 0.4 - 1, 2 + r() * 6, 1 + r() * 2);
+    }
+  }
+  // painted-over zebra crossing: five broad bars of slightly darker, smoother black paint
+  {
+    const [X, Y, W, H] = rect('ghostZebra');
+    for (let b = 0; b < 5; b++) {
+      const bx = X + 8 + b * (W - 16) / 5, bw = (W - 16) / 5 * 0.55;
+      x.fillStyle = 'rgba(16,16,18,0.55)'; x.fillRect(bx, Y + 6, bw, H - 12);
+      for (let k = 0; k < 120; k++) { x.fillStyle = `rgba(230,230,226,${0.05 + r() * 0.12})`; x.fillRect(bx + r() * bw, Y + 6 + r() * (H - 12), 2 + r() * 5, 1 + r() * 3); }
+    }
+  }
+  // PIT lettering (pit lane entry) in white road paint
+  {
+    const [X, Y, W, H] = rect('pitText');
+    x.fillStyle = 'rgba(244,244,240,1)'; x.font = `700 ${Math.round(H * 0.82)}px Arial, Helvetica, sans-serif`;
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('PIT', X + W / 2, Y + H * 0.54);
+    x.globalCompositeOperation = 'destination-out';
+    for (let k = 0; k < 500; k++) { x.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.5})`; x.fillRect(X + r() * W, Y + r() * H, 1 + r() * 4, 1 + r() * 3); }
+    x.globalCompositeOperation = 'source-over';
+  }
+  // chevron (pit entry / exit lane arrows), white paint
+  {
+    const [X, Y, W, H] = rect('chevron');
+    x.fillStyle = 'rgba(244,244,240,1)'; x.beginPath();
+    x.moveTo(X + W * 0.5, Y + H * 0.1); x.lineTo(X + W * 0.92, Y + H * 0.55); x.lineTo(X + W * 0.78, Y + H * 0.68); x.lineTo(X + W * 0.5, Y + H * 0.38);
+    x.lineTo(X + W * 0.22, Y + H * 0.68); x.lineTo(X + W * 0.08, Y + H * 0.55); x.closePath(); x.fill();
+  }
+  // line paint: solid white film with a few pits (grid boxes, pit lane lines; tinted by colour)
+  {
+    const [X, Y, W, H] = rect('solid');
+    x.fillStyle = 'rgba(246,246,242,1)'; x.fillRect(X - 6, Y - 6, W + 12, H + 12);
+    for (let k = 0; k < 40; k++) { x.fillStyle = `rgba(150,150,150,${0.2 + r() * 0.3})`; x.fillRect(X + r() * W, Y + r() * H, 1 + r() * 2, 1 + r() * 2); }
+  }
+  // oil / fluid stain: dark, ragged, with a darker core
+  {
+    const [X, Y, W, H] = rect('oil');
+    for (let k = 0; k < 40; k++) {
+      const gx = X + W * (0.3 + r() * 0.4), gy = Y + H * (0.3 + r() * 0.4), rad = W * (0.06 + r() * 0.16);
+      const gr = x.createRadialGradient(gx, gy, 0, gx, gy, rad);
+      gr.addColorStop(0, 'rgba(10,10,12,0.20)'); gr.addColorStop(1, 'rgba(10,10,12,0)');
+      x.fillStyle = gr; x.fillRect(gx - rad, gy - rad, rad * 2, rad * 2);
     }
   }
   const t = tex(c, { repeat: false, aniso: 8 });
