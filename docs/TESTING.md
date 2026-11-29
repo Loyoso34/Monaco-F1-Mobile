@@ -627,6 +627,12 @@ fall back to 8-bit sRGB where the GPU cannot render to half float.
 
 ## Still needs a physical-phone test
 
+* **2026 performance pass on a real iPhone (Safari)**: tap Drive and drive into the tunnel on the
+  first lap after a fresh load - no freeze either time; the loading time with the shader warm-up
+  (first visit and a second visit, when Safari's shader cache helps); engine sound starting on the
+  first tap with the audio graph built during loading; `?bench=1&cam=cockpit` twice for the
+  frame times and the 1 % low.
+
 * **2026 track-surface upgrade on a real iPhone (Safari)**: the frame rate in the cockpit view and
   the T-cam where the road fills most of the screen (the start straight, Beau Rivage, the harbour;
   `?bench=1&cam=cockpit` and `&cam=tcam`, twice); that the road shader (two rotated samples, the

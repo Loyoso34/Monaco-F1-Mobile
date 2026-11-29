@@ -35,7 +35,10 @@ export class RTTwins {
       m.userData = {}; if (un) m.uniforms = {};
       try { t = m.clone(); } finally { m.userData = ud; if (un) m.uniforms = un; }
       t.userData = ud;
-      if (un) { t.uniforms = un; t.defines = m.defines; }
+      if (un) t.uniforms = un;
+      // copy() resets a built-in material's defines (MeshStandardMaterial: { STANDARD }), losing
+      // what the shader hooks added (CAR_SUN, SUN_STATIC_SHADOW...): share the original's
+      t.defines = m.defines;
       t.onBeforeCompile = m.onBeforeCompile;
       t.customProgramCacheKey = m.customProgramCacheKey;      // the same key: the same program
       t.__srcVersion = m.version;

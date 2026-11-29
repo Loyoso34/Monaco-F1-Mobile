@@ -106,6 +106,7 @@ await page.evaluate(() => {
   };
 });
 const progAtReady = await page.evaluate(() => window.__app.renderer.info.programs.length);
+const loadParts = await page.evaluate(() => ({ warmup: window.__app.warmup || null, audioPrepMs: window.__app.audioPrepMs ?? null }));
 const setPhase = (ph) => page.evaluate((ph) => { window.__hp.phase = ph; window.__hp.rec = true; }, ph);
 const frames = () => page.evaluate(() => window.__hp.frames.length);
 const waitFrames = async (n) => { const f0 = await frames(); while ((await frames()) < f0 + n) await page.waitForTimeout(250); };
@@ -162,7 +163,7 @@ const groups = {
   'second Drive from the menu': F.filter(f => f.ph === 'start2'),
 };
 const sum = (a, k) => a.reduce((x, f) => x + ((f.gl && f.gl[k]) || 0), 0);
-const summary = { tier: Q, cam, viewport: `${W}x${H}`, loadS, progAtReady, progAtEnd: F.length ? F[F.length - 1].prog : null, errors, groups: {} };
+const summary = { tier: Q, cam, viewport: `${W}x${H}`, loadS, loadParts, progAtReady, progAtEnd: F.length ? F[F.length - 1].prog : null, errors, groups: {} };
 const lines = [];
 for (const [name, g] of Object.entries(groups)) {
   const js = g.map(f => f.js), dts = g.filter(f => f.dt).map(f => f.dt);
@@ -184,7 +185,7 @@ summary.longtasks = res.longtasks;
 const heap = F.map(f => f.heap).filter(h => h != null);
 summary.heap = heap.length ? { min: Math.min(...heap), max: Math.max(...heap), end: heap[heap.length - 1] } : null;
 fs.writeFileSync(path.join(out, `hitch-${Q}-${cam}.json`), JSON.stringify({ summary, frames: F }, null, 0));
-console.log(`tier ${Q}, ${cam}, ${W}x${H}: ready in ${loadS.toFixed(1)} s with ${progAtReady} shader programs; ${summary.progAtEnd} at the end`);
+console.log(`tier ${Q}, ${cam}, ${W}x${H}: ready in ${loadS.toFixed(1)} s with ${progAtReady} shader programs; ${summary.progAtEnd} at the end${loadParts.warmup ? ` (warm-up ${loadParts.warmup.ms} ms: ${loadParts.warmup.programs} programs; audio graph ${loadParts.audioPrepMs} ms)` : ''}`);
 for (const l of lines) console.log(l);
 console.log(`frames that compiled shaders: ${compiledAt.length}`);
 for (const c of compiledAt.slice(0, 40)) console.log(`  [${c.ph}] s=${c.s} daylight ${c.dl}: ${c.n} programs, main thread ${c.js} ms — ${c.names.join(', ')}`);

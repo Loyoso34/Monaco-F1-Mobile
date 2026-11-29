@@ -118,6 +118,14 @@ export async function warmUp(app, onProgress = () => {}) {
   //    car's shadow map once (its depth programs)
   const saved = [];
   scene.traverse((o) => { saved.push(o, o.visible, o.frustumCulled); o.visible = true; o.frustumCulled = false; });
+  // each object draws only its first triangle (one instance): the whole buffers are uploaded and
+  // every texture bound all the same, without the vertex work of the whole city
+  const ranges = new Map(), counts = [];
+  for (const o of drawables) {
+    const g = o.geometry;
+    if (g && !ranges.has(g)) { ranges.set(g, g.drawRange.count); g.drawRange.count = 3; }
+    if (o.isInstancedMesh) { counts.push(o, o.count); o.count = Math.min(1, o.count); }
+  }
   const prevTarget = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate, prevScissor = r.getScissorTest();
   const vp = r.getViewport(new THREE.Vector4()), sc = r.getScissor(new THREE.Vector4());
   try {
@@ -130,6 +138,8 @@ export async function warmUp(app, onProgress = () => {}) {
     for (const m of mirrors.list) { r.setRenderTarget(m.rt); r.clear(); }
   } finally {
     for (let i = 0; i < saved.length; i += 3) { saved[i].visible = saved[i + 1]; saved[i].frustumCulled = saved[i + 2]; }
+    for (const [g, c] of ranges) g.drawRange.count = c;
+    for (let i = 0; i < counts.length; i += 2) counts[i].count = counts[i + 1];
     r.setRenderTarget(prevTarget);
     r.setViewport(vp); r.setScissor(sc); r.setScissorTest(prevScissor);
     r.shadowMap.autoUpdate = prevAuto; r.shadowMap.needsUpdate = true;
