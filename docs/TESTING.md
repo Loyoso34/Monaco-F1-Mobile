@@ -1,5 +1,100 @@
 # Testing report
 
+## 2026 track-surface upgrade: what was tested, and how
+
+Same environment as below (Chromium emulating an iPhone, software WebGL; **no phone, no GPU**).
+**References:** real Monaco onboard footage and photographs could not be obtained here - the
+video stills were refused by the session's permission policy and the Wikimedia file server
+rate-limited this environment (HTTP 429) - so the surface was built from general knowledge of
+city-street asphalt and F1 circuit markings, not matched to reference images.
+
+**Baseline audit** (road views low along the road, close on kerbs and lines, top-down on a
+braking zone, the grid and pit lane from above, onboard at speed):
+
+| Found | Done |
+|---|---|
+| Asphalt a flat, uniform mid-grey beyond a few metres; aggregate invisible; little colour variation; rubbered line barely visible | finer crushed-stone texture (1.5 mm / px), two-sample anti-tiling, street-grime layer, resurfaced sections with joints, stronger rubber laid hardest under braking and in corners, dusty edges, lane drip lines |
+| Building shade baked per vertex every 1–2 m: soft, smeared; no shadows of lamps, trees, bridges or barriers on the road | the static sun-shadow map now falls on the road, kerbs, marks and barriers (barriers and the start gantry also cast) |
+| Grid: 10 short white dashes, no boxes, no numbers | 20 staggered boxes with side lines and painted position numbers |
+| Pit lane: plain asphalt and a broad white band | darker pit asphalt, edge lines, fast / working lane line, box boundaries, team panels, speed-limit lines, PIT lettering |
+| Kerbs: uniform paint bands | per-block concrete kerbs: joints, rubber over the inner half, chipped paint, grime at the outer edge, per-block tone |
+| Braking zones: faint streak pairs only | polished, rubbered band along the line, darker streaks, long skids, marbles on the exits |
+
+**Problems found while building it, and fixed:** the grid stopped after one box (the
+straightness test was too strict for the gently curving start straight); the pit-lane team bands
+read as bright coloured lines (now box panels at low opacity); the cross-road seam decals were
+drawn along the road instead of across it (an older bug, fixed with them); the darker base would
+have darkened the tunnel floor tuned for its luminaires (kept at its previous brightness). The
+new road material is the main new per-pixel cost (three quarters of the extra frame time in the
+software renderer); its roughness now rides in the normal map's alpha, two texture reads and
+5.6 MB less (see Performance).
+
+**Track geometry** (elevation, banking, width, corner shapes) feeds the physics directly - the
+tyres sit on `heightAt()` - so it was not changed: a crowned cross-section or new widths would
+change how the car drives, which this update had to preserve.
+
+**Results.** Inspection, acceptance checks, lap check, materials and the per-frame counts were
+re-run on the final build; language and touch, handling, shimmer and the tunnel ran on the build
+just before the last change (the roughness packed into the normal map: road image identical, no
+UI, physics or tunnel code touched).
+
+| Test | Result |
+|---|---|
+| Circuit inspection (`tools/inspect-circuit.mjs`) | **all checks pass on High, Medium and Low**: 0 holes in the road raster, 0 terrain penetrations under the circuit, 0 scenery points in the drivable volume, 0 overlapping footprints of 622, 0 floating bases of 552 |
+| Acceptance checks (`tools/gameplay-test.mjs out iphone`) | **43 / 43** pass through the normal entry point (cold launch 3.4 s, emulated) |
+| Language and touch input (`tools/ui-test.mjs`) | **74 / 74** pass: language selector, every screen in each language, every button on the first tap exactly once, multi-touch driving |
+| Braking / traction (`tools/handling-test.mjs`), straight line (`tools/straight-line-test.mjs`) | **9 / 9**; all pass (no physics changes) |
+| Lap check at racing speed (`tools/lap-check.mjs`) | **12 / 12**: both mirrors live and varied at 64-271 km/h in sun, shade and the tunnel |
+| Halo markings shimmer (`tools/decal-shimmer-test.mjs`) | **4 / 4**: at or below the 16x supersampled ideal |
+| Materials in every light (`tools/material-check.mjs`) | **all pairs distinguishable** (closest: rubber / halo in shade, Delta-E 3.7) |
+| Tunnel transitions (`tools/tunnel-test.mjs out cockpit`) | unchanged: exposure 2.38 mean inside, entry adapted 1.83 s after the portal, exit settled 1.18 s after it, 0 non-finite values (the tunnel floor keeps its previous brightness) |
+
+Before / after, same cameras and positions (phone landscape size, 956 × 440):
+
+![Asphalt: the Nouvelle Chicane braking zone from above, Beau Rivage low along the road, Casino Square close, the Sainte Dévote braking zone](img/track-surface.webp)
+![Markings: the grid and pit lane from above, the start line and pole box, kerbs at the Nouvelle Chicane and La Rascasse](img/track-markings.webp)
+![Onboard at racing speed: T-cam at Sainte Dévote and the Nouvelle Chicane, driver's eye at the Casino and the Swimming Pool](img/track-onboard.webp)
+
+### Performance (measured here; no phone, no GPU)
+
+No frame rate was measured on an iPhone. What was measured is the work per frame: every render
+pass summed (main view, the car's shadow, the mirror due that frame, the reflection-cube face,
+PMREM), High tier, 956 × 440, twelve points round the lap with the car at racing speed (the same
+`perfall` probe as below). Previous build = `2f3393d` (the game as live before this update):
+
+| Per frame | Previous build | After the upgrade |
+|---|---|---|
+| Draw calls, cockpit (default) | 249-396, average 321 | 252-407, average 328 (+2.2 %) |
+| Triangles, cockpit (default) | 504 k-860 k, average 707 k | 527 k-915 k, average 745 k (+5.4 %) |
+| Draw calls, T-cam | 230-359, average 302 | 233-370, average 307 (+1.7 %) |
+| Triangles, T-cam | 486 k-842 k, average 673 k | 506 k-889 k, average 707 k (+5.0 %) |
+| Busiest point (cockpit) | spawn 396 calls / 860 k | spawn 407 calls / 915 k |
+| GPU geometries / textures | 413 / 52 | 427 / 53 |
+
+The geometry added is small: kerbs are now their own mesh (one more draw call per 150 m chunk in
+view), the grid boxes, numbers, pit-lane lines and the extra marks go into the existing decal
+meshes (one per 600 m), and the sun-shadow map was already rendered once at load - the road,
+kerbs, marks and barriers now sample it too (four hardware-filtered taps, skipped on surfaces
+facing away from the sun).
+
+The new cost is **per pixel of road**. In the software renderer here (no GPU: shading and texture
+filtering run on the CPU, so these timings compare the two builds; they do not predict a phone),
+frames took on average 1,188 ms on the previous build and 1,436 ms on this one (+21 %, cockpit
+view, the twelve points above, two runs each). Drawing the road with a stock material instead
+(one sample of each texture, no grime, no sun shadow on the road) removed three quarters of the
+increase; hiding all the decals or the kerbs changed nothing measurable. The road read six
+full-resolution textures with 16x anisotropic filtering per pixel (colour, relief and roughness,
+each sampled twice against tiling); packing the roughness into the normal map's alpha removed two
+of them and one 1024 px texture (5.6 MB of GPU memory) with an identical image, but did not
+change the software renderer's frame time measurably (+22 % before, +21 % after, within
+run-to-run noise). The road now takes 9 texture reads per pixel (previously 5) plus the four
+shadow-map taps.
+
+On a phone the game starts on **Auto** graphics, which scales the render resolution to hold
+16.7 ms a frame (then the shadow-map size, then the tier), so a slower GPU loses sharpness rather
+than frames. To measure on a phone: open the game with `?bench=1&cam=cockpit&q=high`. Low tier
+keeps a single-sample asphalt (Lambert) without the shadow map.
+
 ## 2026 environment upgrade: what was tested, and how
 
 Same environment as below: Chromium (Playwright) emulating an iPhone (iPhone 15 Pro Max user
@@ -531,6 +626,14 @@ half float; 32-bit float filtering is not available on every phone), and the mir
 fall back to 8-bit sRGB where the GPU cannot render to half float.
 
 ## Still needs a physical-phone test
+
+* **2026 track-surface upgrade on a real iPhone (Safari)**: the frame rate in the cockpit view and
+  the T-cam where the road fills most of the screen (the start straight, Beau Rivage, the harbour;
+  `?bench=1&cam=cockpit` and `&cam=tcam`, twice); that the road shader (two rotated samples, the
+  packed normal / roughness DataTexture, 16x anisotropic filtering) and the sun-shadow taps on the
+  road compile and look the same under WebKit / Metal; shimmer on the far road at speed. If the
+  1 % low falls under ~55 FPS, Graphics = Medium lowers the resolution and the shadow map; Low
+  draws the road with one texture sample and no shadow map.
 
 * **2026 visual overhaul on a real iPhone (Safari)**: the frame rate in the cockpit view at the
   harbour (chicane - Tabac - Swimming Pool) and at Beau Rivage, the busiest points measured here
