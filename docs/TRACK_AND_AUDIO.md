@@ -88,7 +88,8 @@ mesh, the scenery and the automated inspection all use this one corridor.
   ~20,000 stones - drawn as irregular faceted polygons (not discs) in a limestone / granite /
   quartz / basalt mix of greys, warm beiges, pale quartz and near-black, with worn tops polished
   smooth and hairline cracks wandering through the binder around the stones. Matching **normal
-  map** (stones proud, cracks sunken) and **roughness map** (binder 0.97, polished tops ~0.6).
+  map** (stones proud, cracks sunken) with the **roughness** in its alpha (binder 0.97, polished
+  tops ~0.6), so relief and polish come from one texture read.
 * **No visible tiling, near or far:** the road shader samples the texture set twice - the
   second time rotated 37°, scaled 0.71 and offset - and blends the two by a smooth noise field
   (~9 m features), so neither the 1.5 m tile nor the blend repeats visibly; a 40 m / 10 m macro

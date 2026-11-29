@@ -11,7 +11,7 @@ function tex(c, { repeat = true, srgb = true, aniso = 4 } = {}) {
   return t;
 }
 
-// Road paint (kerbs, edge lines, start / finish, grid boxes), one tile = 3 m like the asphalt:
+// Road paint (edge lines, start / finish, grid boxes), one tile = 3 m (the asphalt's is 1.5 m):
 // near-white paint film with pits where the aggregate shows through, rubber scuffs along the
 // direction of travel and soft wear. Tinted by vertex colours (red / white kerb stripes).
 export function roadPaint(size = 512) {
@@ -44,8 +44,9 @@ export function roadPaint(size = 512) {
 // with sand and fines, aggregate in three sizes as irregular polygons (crushed stone, not discs)
 // in the greys, warm beiges and near-blacks of a limestone / granite / basalt mix, worn tops
 // polished smooth by tyres, and a few hairline cracks in the binder. Matching normal map (stones
-// stand proud of the binder, cracks sunken) and roughness map (binder rough, polished stone tops
-// smoother). Stored in sRGB; the road's vertex colours carry the rubber and the lap position.
+// stand proud of the binder, cracks sunken) carrying the roughness in its alpha (binder rough,
+// polished stone tops smoother). Colour in sRGB; the road's vertex colours carry the rubber and
+// the lap position.
 export function asphaltSet(size = 1024) {
   const N = size, r = rng(1234);
   const h = new Float32Array(N * N), cr = new Float32Array(N * N), cg = new Float32Array(N * N), cb = new Float32Array(N * N), rough = new Float32Array(N * N);
@@ -111,17 +112,23 @@ export function asphaltSet(size = 1024) {
   const mk = (fill) => { const c = canvas(N, N), x = c.getContext('2d'); const img = x.createImageData(N, N); fill(img.data); x.putImageData(img, 0, 0); return c; };
   const to8 = (v) => Math.max(0, Math.min(255, v * 255));
   const mapC = mk((d) => { for (let i = 0; i < N * N; i++) { d[i * 4] = to8(cr[i] * norm); d[i * 4 + 1] = to8(cg[i] * norm); d[i * 4 + 2] = to8(cb[i] * norm); d[i * 4 + 3] = 255; } });
-  const nrmC = mk((d) => {
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = y * N + x;
-      const dx = h[y * N + (x + 1) % N] - h[y * N + (x - 1 + N) % N];
-      const dy = h[((y + 1) % N) * N + x] - h[((y - 1 + N) % N) * N + x];
-      const nx = -dx * 1.7, ny = dy * 1.7, l = Math.hypot(nx, ny, 1);
-      d[i * 4] = (nx / l * 0.5 + 0.5) * 255; d[i * 4 + 1] = (ny / l * 0.5 + 0.5) * 255; d[i * 4 + 2] = (1 / l * 0.5 + 0.5) * 255; d[i * 4 + 3] = 255;
-    }
-  });
-  const roughC = mk((d) => { for (let i = 0; i < N * N; i++) { const v = rough[i] * 255; d[i * 4] = v; d[i * 4 + 1] = v; d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
-  const out = { map: tex(mapC, { aniso: 16 }), normalMap: tex(nrmC, { srgb: false, aniso: 16 }), roughnessMap: tex(roughC, { srgb: false, aniso: 16 }) };
+  // relief (normal, xyz) and polish (roughness, alpha) in one texture: the road shader reads both
+  // with one fetch per sample. A DataTexture keeps the alpha exact (a canvas would store it
+  // premultiplied); rows go in bottom-up to match the canvas textures' flipY, so the relief lines
+  // up with the colour map texel for texel.
+  const nr = new Uint8Array(N * N * 4), nrC = new Uint8ClampedArray(nr.buffer);   // (clamped: rounds like ImageData)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = y * N + x, o = ((N - 1 - y) * N + x) * 4;
+    const dx = h[y * N + (x + 1) % N] - h[y * N + (x - 1 + N) % N];
+    const dy = h[((y + 1) % N) * N + x] - h[((y - 1 + N) % N) * N + x];
+    const nx = -dx * 1.7, ny = dy * 1.7, l = Math.hypot(nx, ny, 1);
+    nrC[o] = (nx / l * 0.5 + 0.5) * 255; nrC[o + 1] = (ny / l * 0.5 + 0.5) * 255; nrC[o + 2] = (1 / l * 0.5 + 0.5) * 255; nrC[o + 3] = rough[i] * 255;
+  }
+  const normalMap = new THREE.DataTexture(nr, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.magFilter = THREE.LinearFilter; normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  normalMap.generateMipmaps = true; normalMap.anisotropy = 16; normalMap.needsUpdate = true;
+  const out = { map: tex(mapC, { aniso: 16 }), normalMap };
   for (const t of Object.values(out)) t.repeat.set(2, 2);
   return out;
 }

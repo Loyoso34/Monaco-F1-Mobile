@@ -89,7 +89,7 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
   const group = new THREE.Group(); group.name = 'track';
   const asph = TX.asphaltSet(quality === 'low' ? 512 : 1024);
   const tex = {
-    asphalt: asph.map, asphaltN: asph.normalMap, asphaltR: asph.roughnessMap, macro: TX.macroNoise(256), grime: TX.grimeTexture(quality === 'low' ? 256 : 512), roadAtlas: TX.roadDetailAtlas(),
+    asphalt: asph.map, asphaltN: asph.normalMap, macro: TX.macroNoise(256), grime: TX.grimeTexture(quality === 'low' ? 256 : 512), roadAtlas: TX.roadDetailAtlas(),
     paint: TX.roadPaint(quality === 'low' ? 256 : 512), kerb: TX.kerbTexture(quality === 'low' ? 256 : 512),
     fence: TX.fence(), concrete: TX.concrete(), markers: TX.markerBoards(), barrier: TX.barrierAtlas(), glow: TX.lampGlow(),
   };
@@ -124,6 +124,10 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
           void main() {`)
         .replace('#include <map_fragment>', `
           float asw = asW(vMapUv);
+          #ifdef USE_NORMALMAP_TANGENTSPACE
+            // relief (xyz) and roughness (alpha) of both samples, read once for both uses below
+            vec4 asNA = texture2D(normalMap, vNormalMapUv), asNB = texture2D(normalMap, asUvB(vNormalMapUv));
+          #endif
           vec4 sampledDiffuseColor = mix(texture2D(map, vMapUv), texture2D(map, asUvB(vMapUv)), asw);
           diffuseColor *= sampledDiffuseColor;
           float mac = texture2D(macroMap, vMapUv * 0.0375).r * 0.65 + texture2D(macroMap, vMapUv * 0.155 + 0.37).r * 0.35;
@@ -133,8 +137,8 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
           diffuseColor.rgb *= 0.62 + 0.76 * grm;`)
         .replace('#include <normal_fragment_maps>', `
           #ifdef USE_NORMALMAP_TANGENTSPACE
-            vec3 nA = texture2D(normalMap, vNormalMapUv).xyz * 2.0 - 1.0;
-            vec3 nB = texture2D(normalMap, asUvB(vNormalMapUv)).xyz * 2.0 - 1.0;
+            vec3 nA = asNA.xyz * 2.0 - 1.0;
+            vec3 nB = asNB.xyz * 2.0 - 1.0;
             nB.xy = transpose(AS_R) * nB.xy;                                // back into the first sample's frame
             vec3 mapN = mix(nA, nB, asw);                                  // (same uv: the weight from the colour pass)
             mapN.xy *= normalScale;
@@ -144,15 +148,15 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
           #endif`)
         .replace('#include <roughnessmap_fragment>', `
           float roughnessFactor = roughness;
-          #ifdef USE_ROUGHNESSMAP
-            roughnessFactor *= mix(texture2D(roughnessMap, vRoughnessMapUv).g, texture2D(roughnessMap, asUvB(vRoughnessMapUv)).g, asw);
+          #ifdef USE_NORMALMAP_TANGENTSPACE
+            roughnessFactor *= mix(asNA.a, asNB.a, asw);
           #endif
           #ifdef USE_COLOR
             roughnessFactor *= 1.0 - 0.15 * clamp((0.31 - vColor.g) / 0.12, 0.0, 1.0);
           #endif
           roughnessFactor *= 1.0 - 0.18 * clamp((0.5 - grm) * 3.0, 0.0, 1.0);`)
     };
-    mat.customProgramCacheKey = () => 'asphalt2' + amt.join();
+    mat.customProgramCacheKey = () => 'asphalt3' + amt.join();
     return mat;
   };
   const lo = quality === 'low';
@@ -160,7 +164,7 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     // PBR asphalt: high roughness (no gloss), stone relief normal map, polished-stone roughness
     ground: lo
       ? withMacro(new THREE.MeshLambertMaterial({ map: tex.asphalt, vertexColors: true }))
-      : asphaltShader(new THREE.MeshStandardMaterial({ map: tex.asphalt, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: tex.asphaltR, roughness: 1.0, metalness: 0.0, vertexColors: true, envMapIntensity: 0.35 })),
+      : asphaltShader(new THREE.MeshStandardMaterial({ map: tex.asphalt, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0, metalness: 0.0, vertexColors: true, envMapIntensity: 0.35 })),
     // tunnel floor: baked light (vertex colours) on an unlit material; the factor carries the
     // LED luminaire level onto the dark PBR asphalt albedo (same apparent grey as in daylight)
     tunnelGround: withMacro(new THREE.MeshBasicMaterial({ map: tex.asphalt, vertexColors: true, color: new THREE.Color(TUN.road, TUN.road, TUN.road) })),
