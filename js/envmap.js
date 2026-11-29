@@ -1,4 +1,11 @@
-// Environment maps for reflections and image-based light (PMREM-filtered once at load).
+// Environment maps for reflections and image-based light (PMREM-filtered).
+//
+// SceneEnv: the outdoor sky and the tunnel share ONE prefiltered render target of one size. Going
+// in or out of the tunnel re-filters the other source into it (a few small passes on the GPU, the
+// same work as one refresh of the car's reflection cube). Every material keeps the same
+// environment texture and the same shader program: swapping in a second environment texture -
+// let alone one of another size - would make three.js rebuild (and, for a new size, recompile)
+// the program of every PBR material in view at the tunnel portal.
 //
 // outdoorEnv: an HDR equirectangular sky over Monaco: deep blue zenith fading to a pale hazy
 // horizon, a warm glow round the sun, a band of sun-lit cream / ochre facades and green slopes
@@ -36,7 +43,7 @@ function makeTex(W, H, fn) {
 // deterministic hash noise
 const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 
-export function outdoorEnv(renderer, sunDir = new THREE.Vector3(0.4, 0.8, 0.3)) {
+function outdoorSource(sunDir = new THREE.Vector3(0.4, 0.8, 0.3)) {
   const sd = sunDir.clone().normalize();
   // radiance scale: clear-sky light on a horizontal surface ~ 1/4 of the total next to the
   // sun's direct light (2.7) - sky ~0.35-0.5, sun-lit facades ~0.25, street ~0.06
@@ -73,21 +80,17 @@ export function outdoorEnv(renderer, sunDir = new THREE.Vector3(0.4, 0.8, 0.3)) 
     const base = 0.34 - 0.12 * k - 0.14 * near;
     return [base * 1.05, base * 1.0, base * 0.92];
   };
-  const tex = makeTex(512, 256, (d, e, phi) => {
+  return makeTex(SRC_W, SRC_H, (d, e, phi) => {
     const c = sample(d, e, phi);
     return [c[0] * K, c[1] * K, c[2] * K];
   });
-  const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromEquirectangular(tex);
-  tex.dispose(); pm.dispose();
-  return rt.texture;
 }
 
-export function tunnelEnv(renderer) {
+function tunnelSource() {
   // Monaco tunnel: light painted walls and ceiling lit by two continuous rows of warm LED
   // luminaires (the rows are modelled on both axes: their direction in the world turns with
   // the tunnel, and the PMREM blur makes the pattern read as soft lamp streaks either way)
-  const tex = makeTex(256, 128, (d, e) => {
+  return makeTex(SRC_W, SRC_H, (d, e) => {
     if (e > 0.45) {
       const ax = Math.abs(d.x / Math.max(0.05, d.y)), az = Math.abs(d.z / Math.max(0.05, d.y));
       const row = Math.max(Math.exp(-((ax - 0.45) ** 2) / (2 * 0.06 * 0.06)), Math.exp(-((az - 0.45) ** 2) / (2 * 0.06 * 0.06)));
@@ -97,8 +100,32 @@ export function tunnelEnv(renderer) {
     if (e > 0) return [0.16, 0.155, 0.15];                                    // wall base / kerb
     return [0.05, 0.048, 0.046];                                              // road
   });
-  const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromEquirectangular(tex);
-  tex.dispose(); pm.dispose();
-  return rt.texture;
 }
+
+// both sources at one size, so they filter into the same target (128 px cube faces)
+const SRC_W = 512, SRC_H = 256;
+
+export class SceneEnv {
+  constructor(renderer, sunDir) {
+    this.pm = new THREE.PMREMGenerator(renderer);              // kept: its targets and shaders are reused
+    this.src = { outdoor: outdoorSource(sunDir), tunnel: tunnelSource() };
+    // the first pass allocates the target; filtering both sources now also uploads both and
+    // compiles the filter's shaders while the loading screen is up
+    this.rt = this.pm.fromEquirectangular(this.src.tunnel);
+    this.pm.fromEquirectangular(this.src.outdoor, this.rt);
+    this.current = 'outdoor';
+    this.texture = this.rt.texture;
+    this.switches = 0;
+  }
+  // re-filter the target from the other source; returns true when it changed
+  set(which) {
+    if (which === this.current || !this.src[which]) return false;
+    this.pm.fromEquirectangular(this.src[which], this.rt);
+    this.current = which; this.switches++;
+    return true;
+  }
+}
+
+// single prefiltered environments (tools/carview.html)
+export function outdoorEnv(renderer, sunDir) { const pm = new THREE.PMREMGenerator(renderer), tex = outdoorSource(sunDir), rt = pm.fromEquirectangular(tex); tex.dispose(); pm.dispose(); return rt.texture; }
+export function tunnelEnv(renderer) { const pm = new THREE.PMREMGenerator(renderer), tex = tunnelSource(), rt = pm.fromEquirectangular(tex); tex.dispose(); pm.dispose(); return rt.texture; }

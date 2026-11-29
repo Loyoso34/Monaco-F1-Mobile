@@ -45,7 +45,7 @@ export class Mirrors {
     });
     this.tier = tier;
     this.frame = 0;
-    this.tmp = { E0: new THREE.Vector3(), E: new THREE.Vector3(), C: new THREE.Vector3(), n: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3(), pa: new THREE.Vector3(), pb: new THREE.Vector3(), pc: new THREE.Vector3(), va: new THREE.Vector3(), vb: new THREE.Vector3(), vc: new THREE.Vector3() };
+    this.tmp = { E0: new THREE.Vector3(), E: new THREE.Vector3(), C: new THREE.Vector3(), n: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3(), pa: new THREE.Vector3(), pb: new THREE.Vector3(), pc: new THREE.Vector3(), va: new THREE.Vector3(), vb: new THREE.Vector3(), vc: new THREE.Vector3(), toEye: new THREE.Vector3(), vn: new THREE.Vector3() };
     this.frustum = new THREE.Frustum(); this.pv = new THREE.Matrix4();
     this.sphere = new THREE.Sphere();
     this.stats = { renders: 0 };
@@ -76,7 +76,7 @@ export class Mirrors {
       // glass rectangle in world space
       T.C.setFromMatrixPosition(M);
       T.n.set(0, 0, 1).transformDirection(M);                 // faces the viewer side
-      const toEye = T.E0.clone().sub(T.C);
+      const toEye = T.toEye.copy(T.E0).sub(T.C);
       if (toEye.dot(T.n) <= 0.002) continue;                  // seen from behind / edge-on
       this.sphere.set(T.C, Math.hypot(m.w, m.h) / 2);
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
@@ -91,7 +91,7 @@ export class Mirrors {
       T.pb.copy(T.C).addScaledVector(T.r, hw).addScaledVector(T.u, -hh);
       T.pc.copy(T.C).addScaledVector(T.r, -hw).addScaledVector(T.u, hh);
       T.va.subVectors(T.pa, T.E); T.vb.subVectors(T.pb, T.E); T.vc.subVectors(T.pc, T.E);
-      const vn = T.n.clone().multiplyScalar(-1);              // camera +z (towards the eye)
+      const vn = T.vn.copy(T.n).multiplyScalar(-1);           // camera +z (towards the eye)
       const d = -T.va.dot(vn);                                  // eye -> glass plane distance
       if (d < 1e-4) continue;
       const near = d, far = 320;                              // beyond ~300 m the scene is sub-pixel in the glass
@@ -110,7 +110,11 @@ export class Mirrors {
       for (const o of this.list) o.glass.visible = false;
       r.setRenderTarget(m.rt);
       r.clear();
-      r.render(this.scene, cam);
+      // three.js re-sends light values only when the GL program changes: the reflection cube's
+      // pass before this one uses the same programs with its (zero) stand-in lights
+      r.state.useProgram(null);
+      if (this.twins) this.twins.begin(cam.layers);           // js/rttwins.js
+      try { r.render(this.scene, cam); } finally { if (this.twins) this.twins.end(); }
       r.setRenderTarget(prevTarget);
       for (const o of this.list) o.glass.visible = true;
       r.shadowMap.autoUpdate = prevShadow;

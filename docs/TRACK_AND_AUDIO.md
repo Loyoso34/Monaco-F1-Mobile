@@ -284,10 +284,13 @@ mix 0.5 s after entry, −5 to −7 dB through the tunnel, then −29 dB 0.5 s a
 −50 dB at 1.5 s and −62 dB at 2 s. Narrow street sections get a subtle slap-back that depends on
 the distance to the nearest wall.
 
-**Mobile lifecycle.** The audio context is created inside the first tap (and `navigator.audioSession`
-is set to `playback` where available so the ring/silent switch does not mute it). All gain
-changes are ramped; noise loops are 4 s with cross-faded seams. Losing focus fades out and
-suspends the context; Resume ramps back in.
+**Mobile lifecycle.** The whole graph (the engine worklet, the noise loops, the tunnel impulse
+response and its convolution, the impact sounds) is built while the game loads, on an audio
+context that stays suspended until the first tap (allowed without a gesture); the tap only
+unlocks and resumes it, so the Drive tap does no audio work (`navigator.audioSession` is set to
+`playback` where available so the ring/silent switch does not mute it). All gain changes are
+ramped; noise loops are 4 s with cross-faded seams. Losing focus fades out and suspends the
+context; Resume ramps back in.
 
 **Verification tools.** `node tools/audio-render.mjs out.wav` renders the engine offline from the
 autopilot physics (levels, NaN, click and spectrum checks); `node tools/audio-capture.mjs prefix`

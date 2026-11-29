@@ -188,7 +188,10 @@ export function buildTrackMeshes(T, { racingLine = null, quality = 'high', corri
     fence: fenceMaterial(tex.fence),
     lamp: new THREE.MeshBasicMaterial({ color: 0xfff6e6 }),
     lampHousing: new THREE.MeshBasicMaterial({ color: 0x141517 }),
-    lampGlow: new THREE.MeshBasicMaterial({ map: tex.glow, vertexColors: true, color: new THREE.Color(0.42 * TUN_K, 0.40 * TUN_K, 0.36 * TUN_K), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true }),
+    // (single pass: a transparent double-sided material is otherwise drawn back faces first,
+    // then front faces, re-flagging its program each time - every frame; additive, so the
+    // order of the faces cannot change the image)
+    lampGlow: new THREE.MeshBasicMaterial({ map: tex.glow, vertexColors: true, color: new THREE.Color(0.42 * TUN_K, 0.40 * TUN_K, 0.36 * TUN_K), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, toneMapped: true }),
     markers: new THREE.MeshLambertMaterial({ map: tex.markers, emissive: 0x111111 }),
     gantry: new THREE.MeshLambertMaterial({ color: 0x23262b }),
     lightRed: new THREE.MeshBasicMaterial({ color: 0x401010 }),

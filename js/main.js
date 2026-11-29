@@ -60,14 +60,14 @@ async function boot() {
     import('./carmodel.js'), import('./carspec.js'), import('./physics.js'), import('./autopilot.js'),
   ]);
   setProgress(0.40, 'ld.circuit');
-  const [trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade] = await Promise.all([
+  const [trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins] = await Promise.all([
     import('./trackmesh.js'), import('./scenery.js'), import('./corridor.js'), import('./cameras.js'), import('./controls.js'), import('./timing.js'),
     import('./hud.js'), import('./fx.js'), import('./audio.js'), import('./perf.js'), import('./envmap.js'),
-    import('./mirrors.js'), import('./lighting.js'), import('./carenv.js'), import('./shade.js'),
+    import('./mirrors.js'), import('./lighting.js'), import('./carenv.js'), import('./shade.js'), import('./warmup.js'), import('./rttwins.js'),
   ]);
   setProgress(0.48, 'ld.build');
   await nextFrame();
-  App = await setup({ carmodel, carspec, physics, autopilot, trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade });
+  App = await setup({ carmodel, carspec, physics, autopilot, trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins });
 }
 
 async function setup(M) {
@@ -104,8 +104,8 @@ async function setup(M) {
   visualViewport?.addEventListener('resize', resize);
 
   // environment (reflections and image-based light on the car & water): outdoor HDR sky over
-  // Monaco, and a tunnel version swapped in under the tunnel roof; built once the sun
-  // direction is known (after the scenery)
+  // Monaco, re-filtered into the same target with the tunnel version under the tunnel roof
+  // (js/envmap.js SceneEnv); built once the sun direction is known (after the scenery)
   scene.environmentIntensity = LIGHT.env;
   setProgress(0.52, 'ld.build'); await nextFrame();
 
@@ -119,7 +119,7 @@ async function setup(M) {
   setProgress(0.70, 'ld.monaco'); await nextFrame();
   const sc = M.scenery.buildScenery(track, { quality: tierName, renderer, corridor });
   scene.add(sc.root);
-  const envs = { outdoor: M.envmap.outdoorEnv(renderer, sc.sunDir), tunnel: M.envmap.tunnelEnv(renderer) };
+  const env = new M.envmap.SceneEnv(renderer, sc.sunDir);
   // sun and shade between the buildings: baked into the road, kerbs, barriers and fences, and a
   // shade table along the lap for the car's own sunlight
   setProgress(0.78, 'ld.monaco'); await nextFrame();
@@ -138,7 +138,7 @@ async function setup(M) {
   }
   const carShade = M.shade.carShadeTable(track, shade.shadeAt);
   const shadeMs = performance.now() - shadeT0;
-  scene.environment = envs.outdoor;
+  scene.environment = env.texture;
   sun.position.copy(sc.sunDir).multiplyScalar(60);
   setProgress(0.82, 'ld.rb20'); await nextFrame();
   const car = M.carmodel.createCar({ quality: tierName });
@@ -158,16 +158,24 @@ async function setup(M) {
     for (const g of [sc.root, tm.group]) g.traverse((o) => { if (o.isMesh && reflectNames.has(o.name)) o.layers.enable(RL); });
   }
   const carEnv = new M.carenv.CarEnv(renderer, scene, car.root, tierName);
-  perf.onTier = (t) => { mirrors.setTier(t); carEnv.setTier(t); };
+  // the mirrors and the reflection cube draw through twin materials (js/rttwins.js): each
+  // material object keeps one program instead of switching between two every frame
+  const rtTwins = new M.rttwins.RTTwins(scene);
+  mirrors.twins = rtTwins; carEnv.twins = rtTwins;
+  // The reflection cube's cameras see only the reflection layer, where the scene's lights are not,
+  // so its passes had another light configuration than the main view and the mirrors; three.js
+  // keeps one light state per scene, and every change of configuration made it re-derive the
+  // program of every lit material (twice a frame: CPU time and garbage on every frame).
+  // Zero-intensity stand-ins on the reflection layer give the cube the same configuration (one
+  // shadowed directional light, one hemisphere light); they add no light: the image is unchanged.
+  const standIn = new THREE.DirectionalLight(0x000000, 0), standInHemi = new THREE.HemisphereLight(0x000000, 0x000000, 0);
+  for (const l of [standIn, standInHemi]) { l.layers.set(M.carenv.REFLECT_LAYER); scene.add(l); }   // (default up direction: a valid one)
+  standIn.castShadow = sun.castShadow;
+  // automatic (adaptive) tier steps only resize the mirrors; the reflection cube and the shadows
+  // keep their configuration, so no material changes program while driving (js/perf.js)
+  perf.onTier = (t, adaptive) => { mirrors.setTier(t); if (!adaptive) carEnv.setTier(t); standIn.castShadow = sun.castShadow; };
   const veh = new M.physics.Vehicle(track, { assists: settings.assists });
-  setProgress(0.90, 'ld.shaders'); await nextFrame();
-  // place a camera near the start for the shader warm-up
-  car.root.position.set(track.px[0], track.py[0], track.pz[0]);
-  camera.position.set(track.px[0] + 5, track.py[0] + 3, track.pz[0] + 5); camera.lookAt(car.root.position);
-  // the car's live environment first, so its materials compile once with the final setup
-  carEnv.update(new THREE.Vector3(track.px[0], track.py[0] + 0.9, track.pz[0]));
-  try { await renderer.compileAsync?.(scene, camera); } catch { renderer.compile(scene, camera); }
-  setProgress(0.97, 'ld.almost'); await nextFrame();
+  setProgress(0.86, 'ld.shaders'); await nextFrame();
 
   const rig = new M.cameras.CameraRig(camera);
   rig.setMode(DEBUG.cam || settings.camera || 'cockpit');
@@ -179,11 +187,23 @@ async function setup(M) {
   const auto = new M.autopilot.Autopilot(track, racingLine, { pace: 0.92 });
 
   const app = {
-    THREE, M, renderer, scene, camera, sun, hemi, perf, track, tm, sc, car, veh, rig, controls, timing, hud, fx, audio, auto, mirrors, envs, carEnv, carShade, shadeMs, carSunShade: 0,
+    THREE, M, renderer, scene, camera, sun, hemi, perf, track, tm, sc, car, veh, rig, controls, timing, hud, fx, audio, auto, mirrors, env, carEnv, rtTwins, carShade, shadeMs, carSunShade: 0,
     state: 'loading', simTime: 0, acc: 0, crashT: 0, exposure: 1, daylight: 1, lightS: null,
     LIGHT, lightCols: { sky: new THREE.Color(LIGHT.sky), ground: new THREE.Color(LIGHT.ground), lamp: new THREE.Color(0xffe2bd), floor: new THREE.Color(0x3a3733) },
     cine: { idx: -1, t: 0 }, lastFrame: performance.now(), fpsShown: settings.showFps || DEBUG.fps,
   };
+  // Everything the first frames of driving and the rest of the lap would set up is done now,
+  // under the loading screen: the car's live environment, every shader program in every pass
+  // that draws it, every geometry / texture upload, the mirrors' targets (js/warmup.js), and the
+  // audio graph (built on a suspended context: the Drive tap only resumes it).
+  car.root.position.set(track.px[0], track.py[0], track.pz[0]);
+  camera.position.set(track.px[0] + 5, track.py[0] + 3, track.pz[0] + 5); camera.lookAt(car.root.position);
+  carEnv.update(new THREE.Vector3(track.px[0], track.py[0] + 0.9, track.pz[0]));
+  await M.warmup.warmUp(app, (p) => setProgress(0.86 + 0.1 * p, 'ld.shaders'));
+  setProgress(0.97, 'ld.almost'); await nextFrame();
+  const tAudio = performance.now();
+  if (!DEBUG.noaudio) await Promise.race([audio.prepare().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+  app.audioPrepMs = Math.round(performance.now() - tAudio);
   return app;
 }
 
@@ -520,10 +540,12 @@ function updateLighting(app, dt) {
   hemi.intensity = L.hemi * (1 - 0.55 * tk) * kx;    // tunnel: warm luminaire fill
   hemi.color.copy(app.lightCols.sky).lerp(app.lightCols.lamp, tk);
   hemi.groundColor.copy(app.lightCols.ground).lerp(app.lightCols.floor, tk);
-  // reflections: the outdoor sky until the camera is well under the roof, then the tunnel
-  const envWanted = tk > 0.55 ? app.envs.tunnel : app.envs.outdoor;
-  if (scene.environment !== envWanted) scene.environment = envWanted;
-  scene.environmentIntensity = (tk > 0.55 ? L.env * (0.3 + 0.3 * tk) : L.env * (1 - 0.6 * tk)) * kx;
+  // reflections: the outdoor sky until the camera is well under the roof, then the tunnel - the
+  // same environment texture re-filtered from the other source (no material changes); a little
+  // hysteresis so a camera hovering at the threshold never flips it back and forth
+  const inTunnelEnv = app.env.current === 'tunnel' ? tk > 0.52 : tk > 0.58;
+  app.env.set(inTunnelEnv ? 'tunnel' : 'outdoor');
+  scene.environmentIntensity = (inTunnelEnv ? L.env * (0.3 + 0.3 * tk) : L.env * (1 - 0.6 * tk)) * kx;
   // the camera opens up under the roof (the interior is built dim, see trackmesh.js TUN): the
   // luminaire rows glare, the concrete reads mid-grey and the exit is a blown-out opening
   const target = 1.0 + (TUNNEL_EXPOSURE - 1) * tk;
@@ -610,7 +632,9 @@ function openSettings(app) {
     sync();
   };
   seg('segCam', 'camera', (v) => { app.rig.setMode(v); });
-  seg('segGfx', 'gfx', (v) => { app.perf.setTier(v === 'auto' ? app.M.perf.autoTier() : v); });
+  // a graphics change chosen in Settings may switch shadows or the reflection cube: compile what
+  // the new tier needs now, while paused, not on the next frames of driving
+  seg('segGfx', 'gfx', (v) => { app.perf.setTier(v === 'auto' ? app.M.perf.autoTier() : v); app.M.warmup.warmUp(app).catch(() => {}); });
   seg('segAssist', 'assists', (v) => { app.veh.assists = v; });
   $('segFps').querySelectorAll('button').forEach(b => b.classList.toggle('on', (settings.showFps ? '1' : '0') === b.dataset.v));
   $('segFps').querySelectorAll('button').forEach(b => onTap(b, () => { settings.showFps = b.dataset.v === '1'; app.fpsShown = settings.showFps; $('fps').style.display = app.fpsShown ? 'block' : 'none'; saveSettings(); $('segFps').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }));

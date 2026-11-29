@@ -192,7 +192,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .pedal::before { content: ""; position: absolute; left: 10px; right: 10px; top: 10px; height: 3px; transform: skewX(var(--skew)); }
 #brake::before { background: rgba(255,42,60,0.75); }
 #throttle::before { background: rgba(34,211,106,0.75); }
-.pedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0%; will-change: height; }
+.pedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; transform: scaleY(0); transform-origin: 50% 100%; will-change: transform; }
 #brake .fill { background: linear-gradient(0deg, rgba(255,42,60,0.6), rgba(255,42,60,0.18)); }
 #throttle .fill { background: linear-gradient(0deg, rgba(34,211,106,0.55), rgba(34,211,106,0.16)); }
 .pedal .lab { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-family: var(--f-disp); font-weight: 700; font-size: 15px; letter-spacing: 0.12em; color: rgba(255,255,255,0.72); }

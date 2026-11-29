@@ -84,20 +84,44 @@ export class AudioSystem {
     this.inTunnel = 0; this.lastThrottle = 0;
   }
 
-  // Must be called from a user gesture (first tap)
-  async start() {
-    if (this.started) { this.resume(); return; }
-    this.started = true;
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  // The whole graph - the engine worklet, ~12 s of noise loops, the 2 s tunnel impulse response
+  // and its convolution, the impact sounds - is built while the game loads, on a context that
+  // stays suspended (allowed without a gesture). The first tap only resumes it: building it inside
+  // the Drive tap held the main thread right as driving began.
+  prepare() {
+    if (this.preparing) return this.preparing;
+    const ctx = this.context();
+    this.preparing = ctx ? this.build(ctx) : Promise.resolve();
+    return this.preparing;
+  }
+  context() {
+    if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    // reuse the context unlocked by the first tap (main.js), if any
-    const ctx = this.ctx = window.__actx || new AC({ latencyHint: 'interactive' });
-    window.__actx = ctx;
-    // unlock on iOS: a tiny silent buffer inside the gesture
-    const sb = ctx.createBufferSource(); sb.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); sb.connect(ctx.destination); sb.start(0);
-    if (ctx.state !== 'running') ctx.resume();
+    if (!AC) return null;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    // reuse the context unlocked by a tap during loading (main.js), if any
+    this.ctx = window.__actx || new AC({ latencyHint: 'interactive' });
+    window.__actx = this.ctx;
+    return this.ctx;
+  }
 
+  // Must be called from a user gesture (first tap): unlock and resume - synchronously, inside the
+  // gesture (iOS) - then fade in once the graph is ready
+  async start() {
+    const ctx = this.context();
+    if (!ctx) return;
+    if (!this.started) {
+      this.started = true;
+      // unlock on iOS: a tiny silent buffer inside the gesture
+      const sb = ctx.createBufferSource(); sb.buffer = ctx.createBuffer(1, 1, ctx.sampleRate); sb.connect(ctx.destination); sb.start(0);
+    }
+    this._wantSuspended = false;
+    if (ctx.state !== 'running') ctx.resume();
+    await this.prepare();
+    this.applyVolumes(true);
+  }
+
+  async build(ctx) {
     const master = this.master = ctx.createGain(); master.gain.value = 0;
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -9; limiter.knee.value = 6; limiter.ratio.value = 8; limiter.attack.value = 0.003; limiter.release.value = 0.18;
@@ -171,7 +195,8 @@ export class AudioSystem {
     this.impacts = { heavy: impactBuffer(ctx, 'heavy'), wheel: impactBuffer(ctx, 'wheel'), glance: impactBuffer(ctx, 'glance'), scrape: impactBuffer(ctx, 'glance') };
     this.lastImpact = 0;
     this.ready = true;
-    this.applyVolumes(true);
+    // silent until the first tap fades it in (start); the menu keeps the engine off
+    if (this.started) this.applyVolumes(true);
   }
 
   applyVolumes(fadeIn = false) {

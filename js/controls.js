@@ -10,6 +10,7 @@ export class Controls {
     this.knob = el.querySelector('#steerKnob');
     this.pedalEls = { brake: el.querySelector('#brake'), throttle: el.querySelector('#throttle') };
     this.fills = { brake: this.pedalEls.brake.querySelector('.fill'), throttle: this.pedalEls.throttle.querySelector('.fill') };
+    this._shown = { brake: -1, throttle: -1 };
     this.steerTouch = null; this.steerStartX = 0; this.steerRaw = 0; this.steer = 0;
     this.pedalTouches = new Map();       // touch id -> { pedal, value }
     this.throttle = 0; this.brake = 0;
@@ -157,10 +158,14 @@ export class Controls {
     this.throttle = th; this.brake = br;
     this._renderPedals();
   }
+  // the pedal fill is a transform (composited: no layout, no repaint), written only on a change
   _renderPedals() {
     for (const k of ['brake', 'throttle']) {
       const v = k === 'brake' ? this.brake : this.throttle;
-      this.fills[k].style.height = (v * 100).toFixed(0) + '%';
+      const q = Math.round(v * 100) + (v > 0 ? 1000 : 0);
+      if (q === this._shown[k]) continue;
+      this._shown[k] = q;
+      this.fills[k].style.transform = `scaleY(${(Math.round(v * 100) / 100).toFixed(2)})`;
       this.pedalEls[k].classList.toggle('on', v > 0);
     }
   }

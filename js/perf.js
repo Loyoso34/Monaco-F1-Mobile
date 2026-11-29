@@ -1,5 +1,10 @@
 // Adaptive quality: keeps the frame time near 16.7 ms by scaling the render resolution first
 // (the HUD is DOM and stays sharp), then the shadow map, then shadows altogether.
+// Automatic steps never change a shader configuration: switching shadows off (or on) changes the
+// program of every lit material, and recompiling them all would freeze a phone that is already
+// short of time for seconds. An automatic step to Low therefore fades the car's shadow out and
+// stops re-rendering its map instead; only a tier chosen in Settings really switches shadows
+// (followed by a shader warm-up while the game is paused, js/warmup.js).
 export const TIERS = {
   high: { ratio: 2.0, shadow: 2048, shadows: true },
   medium: { ratio: 1.6, shadow: 1024, shadows: true },
@@ -22,20 +27,28 @@ export class Perf {
     this.setTier(tierName);
     this.samples = []; this.t = 0; this.slow = 0; this.fast = 0; this.fps = 60; this.frames = 0; this.acc = 0;
   }
-  setTier(name) {
+  // adaptive = an automatic step while running (see above)
+  setTier(name, adaptive = false) {
     this.tierName = name; this.tier = TIERS[name];
     this.scale = 1;
+    if (!adaptive || this.shadowsOn === undefined) {
+      this.shadowsOn = this.tier.shadows;                // the shader configuration
+      this.r.shadowMap.enabled = this.tier.shadows;
+      if (this.sun) this.sun.castShadow = this.tier.shadows;
+    }
     this.apply();
-    if (this.onTier) this.onTier(name);
+    if (this.onTier) this.onTier(name, adaptive);
   }
   apply() {
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const ratio = Math.min(dpr, this.tier.ratio) * this.scale;
     this.r.setPixelRatio(Math.max(0.6, ratio));
-    this.r.shadowMap.enabled = this.tier.shadows;
+    // where the configuration has shadows but this tier does not: invisible and not re-rendered
+    const draw = this.shadowsOn && this.tier.shadows;
+    this.r.shadowMap.autoUpdate = draw;
     if (this.sun) {
-      this.sun.castShadow = this.tier.shadows;
-      if (this.sun.shadow.mapSize.x !== this.tier.shadow) {
+      this.sun.shadow.intensity = draw || !this.shadowsOn ? 1 : 0;
+      if (draw && this.sun.shadow.mapSize.x !== this.tier.shadow) {
         this.sun.shadow.mapSize.set(this.tier.shadow, this.tier.shadow);
         if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
       }
@@ -55,8 +68,8 @@ export class Perf {
     if (this.slow >= 2) {
       this.slow = 0;
       if (this.scale > 0.62) { this.scale *= 0.88; this.apply(); }
-      else if (this.tierName === 'high') { this.setTier('medium'); this.scale = 0.85; this.apply(); }
-      else if (this.tierName === 'medium') { this.setTier('low'); this.scale = 0.9; this.apply(); }
+      else if (this.tierName === 'high') { this.setTier('medium', true); this.scale = 0.85; this.apply(); }
+      else if (this.tierName === 'medium') { this.setTier('low', true); this.scale = 0.9; this.apply(); }
     } else if (this.fast >= 6) {
       this.fast = 0;
       if (this.scale < 1) { this.scale = Math.min(1, this.scale * 1.06); this.apply(); }

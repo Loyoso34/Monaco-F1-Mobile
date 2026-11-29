@@ -6,9 +6,11 @@
 // Cost control: only large, reflection-relevant objects are drawn (render layer 2: sky,
 // building walls and roofs - not their balconies / awnings - terrain, landmarks, road,
 // barriers, tunnel, water); the six faces are spread over
-// several frames (one face per frame: a full cube every 6 frames, 10 times a second at 60 fps);
+// several frames (one face per frame and the filter on a seventh: a fresh cube ~8.6 times a
+// second at 60 fps);
 // the cube sees 240 m (High) / 180 m (Medium): beyond that a reflection is a few texels;
-// the PMREM filter runs once per completed cube; no shadow-map update during these passes.
+// the PMREM filter runs once per completed cube, on a frame of its own (no face rendered
+// then); no shadow-map update during these passes.
 // Low keeps the static procedural sky environment.
 import * as THREE from 'three';
 
@@ -38,6 +40,8 @@ export class CarEnv {
 
   setTier(tier) {
     const q = TIERS[tier] || null;
+    // a new cube size needs a filtered target of its own size (the old one is not reusable)
+    if (this.envRT && (!q || !this.q || q.size !== this.q.size)) { this.envRT.dispose(); this.envRT = null; }
     this.q = q;
     if (this.cubeRT) { this.cubeRT.dispose(); this.cubeRT = null; }
     if (!q) { this.apply(null); return; }
@@ -69,23 +73,28 @@ export class CarEnv {
     const prevTarget = r.getRenderTarget(), prevShadow = r.shadowMap.autoUpdate, prevXr = r.xr.enabled;
     r.shadowMap.autoUpdate = false; r.xr.enabled = false;
     const carVis = this.car.visible; this.car.visible = false;
-    const n = this.primed ? this.q.faces : 6;           // first time: the whole cube at once
+    // a 7-step cycle: one face per frame, then the filter on a frame of its own (filtering on the
+    // frame of the sixth face made every sixth frame the heaviest: an uneven frame pace at 10 Hz)
+    const n = this.primed ? this.q.faces : 7;           // first time: the whole cube at once
     for (let k = 0; k < n; k++) {
+      if (this.face === 6) {
+        // completed cube -> prefiltered environment (reuses its render target)
+        r.setRenderTarget(prevTarget);
+        this.envRT = this.pmrem.fromCubemap(this.cubeRT.texture, this.envRT);
+        this.apply(this.envRT.texture);
+        this.primed = true;
+        this.face = 0;
+        continue;
+      }
       const f = this.cams[this.face];
       f.cam.position.copy(pos);
       f.cam.lookAt(pos.x + f.dir.x, pos.y + f.dir.y, pos.z + f.dir.z);
       f.cam.updateMatrixWorld();
       r.setRenderTarget(this.cubeRT, this.face);
       r.clear();
-      r.render(this.scene, f.cam);
-      this.face = (this.face + 1) % 6;
-      if (this.face === 0) {
-        // completed cube -> prefiltered environment (reuses its render target)
-        r.setRenderTarget(prevTarget);
-        this.envRT = this.pmrem.fromCubemap(this.cubeRT.texture, this.envRT);
-        this.apply(this.envRT.texture);
-        this.primed = true;
-      }
+      if (this.twins) this.twins.begin(f.cam.layers);         // js/rttwins.js
+      try { r.render(this.scene, f.cam); } finally { if (this.twins) this.twins.end(); }
+      this.face++;
     }
     this.car.visible = carVis;
     r.setRenderTarget(prevTarget);

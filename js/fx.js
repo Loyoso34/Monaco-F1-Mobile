@@ -25,6 +25,10 @@ export class Fx {
     for (let i = 0; i < this.nSpark; i++) this.sparkPos[i * 3 + 1] = -1000;
   }
 
+  // one fragment of each material, for the shader warm-up at load (fragments only enter the
+  // scene on an impact: their first appearance must not compile anything)
+  warmObjects() { return [new THREE.Mesh(this.fragGeo[0], this.fragMat), new THREE.Mesh(this.fragGeo[1], this.fragMat2)]; }
+
   // pieces: meshes (already positioned in world space) from carmodel.detach*
   addPieces(pieces, vel, severity) {
     for (const m of pieces) {

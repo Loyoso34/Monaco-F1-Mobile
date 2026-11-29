@@ -1015,7 +1015,12 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     for (const a of set.arms) armList.push({ wh, a });
   }
   const armGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10, 1, false); armGeo.translate(0, 0.5, 0);
-  const arms = new THREE.InstancedMesh(armGeo, M.carbon, armList.length);
+  // (its own material: shared with plain meshes, an instanced mesh makes three.js re-derive the
+  // material's program on every switch between them, every frame)
+  const arms = new THREE.InstancedMesh(armGeo, M.carbon.clone(), armList.length);
+  // its own depth material for the car's shadow (the shared one would switch between the
+  // instanced and the plain shadow programs every frame); the same as three.js uses inside
+  arms.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   arms.castShadow = true; arms.frustumCulled = false; arms.name = 'suspension';
   root.add(arms);
 
@@ -1024,6 +1029,9 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
   const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpD = new THREE.Vector3();
   const yAxis = new THREE.Vector3(0, 1, 0), zAxisV = new THREE.Vector3(0, 0, 1);
   const basisM = new THREE.Matrix4();
+  // per-frame temporaries (no allocation in update(): garbage collection pauses on phones)
+  const invM = new THREE.Matrix4(), zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  const cxV = new THREE.Vector3(), czV = new THREE.Vector3(), tmpE = new THREE.Vector3(), tmpF = new THREE.Vector3();
   const state = { steer: 0, wheelSpin: [0, 0, 0, 0], travel: [0, 0, 0, 0], pitch: 0, roll: 0, heave: 0, steeringWheel: 0, brakeLight: 0 };
 
   function update(s) {
@@ -1050,10 +1058,9 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     if (root.userData.rearLight) M.lightOff.emissiveIntensity = state.brakeLight ? 2.5 : 0.0;
     // arms
     root.updateMatrixWorld(true);
-    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const inv = invM.copy(root.matrixWorld).invert();
     armList.forEach(({ wh, a }, idx) => {
-      if (wh.detached) { arms.setMatrixAt(idx, zero); return; }
+      if (wh.detached) { arms.setMatrixAt(idx, zeroM); return; }
       const side = wh.side;
       const W = wh.spec;
       tmpA.set(side * a.c[0], a.c[1], W.z + a.c[2]);
@@ -1063,11 +1070,11 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
       tmpD.subVectors(tmpB, tmpA);
       const len = tmpD.length();
       tmpD.divideScalar(len);
-      const cx = zAxisV.clone().sub(tmpD.clone().multiplyScalar(zAxisV.dot(tmpD)));
+      const cx = cxV.copy(zAxisV).sub(tmpE.copy(tmpD).multiplyScalar(zAxisV.dot(tmpD)));
       if (cx.lengthSq() < 1e-4) cx.set(1, 0, 0);
       cx.normalize();
-      const cz = new THREE.Vector3().crossVectors(cx, tmpD).normalize();
-      basisM.makeBasis(cx.multiplyScalar(a.ch), tmpD.clone().multiplyScalar(len), cz.multiplyScalar(a.th));
+      const cz = czV.crossVectors(cx, tmpD).normalize();
+      basisM.makeBasis(cx.multiplyScalar(a.ch), tmpF.copy(tmpD).multiplyScalar(len), cz.multiplyScalar(a.th));
       basisM.setPosition(tmpA);
       arms.setMatrixAt(idx, basisM);
     });
@@ -1084,7 +1091,8 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     obj.traverse(o => { if (o.isMesh) out.push(o); });
     const pieces = out.map(m => {
       const clone = new THREE.Mesh(m.geometry, m.material);
-      clone.castShadow = true;
+      // same shadow flags as the attached part: the same shader variant (nothing compiles mid-crash)
+      clone.castShadow = true; clone.receiveShadow = m.receiveShadow;
       m.matrixWorld.decompose(clone.position, clone.quaternion, clone.scale);
       return clone;
     });
