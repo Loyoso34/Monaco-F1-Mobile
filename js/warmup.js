@@ -142,7 +142,7 @@ export async function warmUp(app, onProgress = () => {}) {
     for (let i = 0; i < counts.length; i += 2) counts[i].count = counts[i + 1];
     r.setRenderTarget(prevTarget);
     r.setViewport(vp); r.setScissor(sc); r.setScissorTest(prevScissor);
-    r.shadowMap.autoUpdate = prevAuto; r.shadowMap.needsUpdate = true;
+    r.shadowMap.autoUpdate = prevAuto; r.shadowMap.needsUpdate = false;   // (the next frame re-renders the sun's map)
     for (const o of extras) scene.remove(o);
     rt.dispose();
   }

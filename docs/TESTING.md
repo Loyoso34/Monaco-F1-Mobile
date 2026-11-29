@@ -1,5 +1,84 @@
 # Testing report
 
+## 2026 performance pass: the tunnel freeze, the Drive freeze, frame pacing
+
+Same environment as below (Chromium emulating an iPhone, software WebGL; **no phone, no GPU**:
+no frame rate in this section comes from a phone). The freezes reported on the iPhone were
+reproduced here and traced to their causes with a new tool, `tools/hitch-test.mjs`: WebGL is
+instrumented before the page loads, and every frame records the main thread's time, the shader
+programs compiled, the GL compile / link calls and the time the main thread waited on them,
+texture and buffer uploads, render-target allocations and the JS heap. It is driven like a
+player: the menu, the **Drive tap**, the test driver lapping Monaco (the tunnel in and out),
+Pause → Restart, back to the menu and **Drive again**. Safari compiles shaders in its GPU
+process and the main thread waits for each new program, so a program compiled while driving is a
+hitch, a batch of them a freeze; the tool counts them exactly, whatever the renderer.
+
+**What caused the freezes, and what was done:**
+
+| Symptom | Cause (measured on the live build) | Fix |
+|---|---|---|
+| Freeze entering the tunnel | the outdoor and the tunnel reflection maps had different sizes (128 / 64 px cube faces), and `scene.environment` was swapped at the portal: three.js builds the environment size into every PBR material's shader, so a new program was compiled for each of them in view, in one frame (12 programs, 837 ms on the main thread here); the tunnel interior's own mirror and reflection-cube variants compiled on top as the car went in | one prefiltered environment target for both: at the portal the tunnel source is filtered into it (the same GPU work as one refresh of the car's reflection cube) - same texture, same programs, nothing compiled; and everything below |
+| Freeze on the first Drive, stutter after it | the loading screen compiled only the on-screen variant of each material. The mirrors and the car's reflection cube draw into render targets (linear HDR, no tone mapping): another variant of every material they see. All of them compiled in the first frame of driving (31 programs, 1,632 ms here), with the mirrors' framebuffers and 314 geometry uploads; the audio graph (~13 s of noise and impulse response, the convolution) was generated inside the Drive tap | `js/warmup.js` under the loading screen: every material compiled for every pass that draws it - on screen, the mirrors, the reflection cube (its own light set), the car's shadow map (each depth variant its casters can produce) - each program's uniform and attribute locations are fetched (on its first draw that was ~1,500 synchronous queries in one frame), every geometry and texture is uploaded (one triangle per object drawn into 2 × 2 px), the mirrors' targets are allocated; the audio graph is built during loading on a suspended context, the tap only resumes it |
+| Hitches round the lap | 10 more programs compiled as districts and the tunnel interior first appeared in the mirrors and the reflection cube | the same warm-up |
+| Steady CPU load and garbage (micro-stutter) | 0.17 MB of garbage per frame (300 MB per lap, 238 collections). Nothing was compiled, but three.js re-derived ~100 material programs every frame (a ~130-field object, a long cache key and the uniform list each time): it keeps one current program per material, and materials kept switching - between their screen and render-target variants (the main view and the mirrors / reflection cube draw the same materials), between light configurations (the reflection cube's cameras see no lights, and three.js keeps one light state per scene), between instanced and plain meshes (the suspension arms share the carbon material and the shadow's depth material), and twice a frame for the tunnel glow (transparent and double-sided: drawn as two passes, each re-flagging the program); plus vectors and matrices allocated per frame in the suspension solver and the mirrors | the mirrors and the reflection cube draw through twin materials (`js/rttwins.js`: clones sharing textures, shader hooks, uniforms, defines and program, kept in step with their originals); zero-intensity stand-in lights give the cube the same light configuration; the suspension arms get their own material and depth material; the glow is drawn in one pass (additive: the same image); temporaries reused. Re-derivations per frame: ~100 → 0 |
+| Every sixth frame heavier | the reflection cube's sixth face and its filter in the same frame | the filter runs on a frame of its own (7-step cycle) |
+| A freeze when Auto graphics steps down to Low | Low switches the shadows off: a new program for every lit material, compiled at the moment the phone is already short of time | automatic steps never change a shader: the car's shadow fades out and stops re-rendering instead (a tier chosen in Settings still switches, followed by a warm-up while paused) |
+| Pedal fills | `height` animated: layout and repaint on every change | a compositor transform, written only on a change |
+
+**Results**, measured the same way on the live build (`e1d94c8`) and this build: High,
+cockpit view, 640 × 296, the menu, the Drive tap, one full lap by the test driver (the tunnel in
+and out), Pause → Restart, the menu and Drive again. *Worst frame* is the main thread's time in
+that frame (software rendering: the absolute times are this machine's; a shader compiled on a
+phone costs more, not less). Shader programs at the end of the session: 116 on the live build
+(62 at load, 54 compiled while playing); **91 on this build, all compiled at load, none while playing**.
+
+| Moment | Live build: shader programs compiled, worst frame | This build |
+|---|---|---|
+| Drive tap (first 90 frames) | 31 compiled; worst frame 1,632 ms (median 10.1); 314 buffer uploads, 2 new framebuffers | **0 compiled; worst frame 23 ms (median 8.8); 0 buffer uploads, 0 new framebuffers** |
+| Tunnel entry (150 m before to 100 m in) | 12 compiled; worst frame 837 ms (median 8.9); 0 buffer uploads, 0 new framebuffers | **0 compiled; worst frame 17 ms (median 7.0); 0 buffer uploads, 0 new framebuffers** |
+| Tunnel exit (100 m before to 150 m after) | 0 compiled; worst frame 16 ms (median 9.3); 0 buffer uploads, 0 new framebuffers | **0 compiled; worst frame 14 ms (median 7.2); 0 buffer uploads, 0 new framebuffers** |
+| The whole lap (incl. the tunnel) | 22 compiled; worst frame 837 ms (median 9.2); 0 buffer uploads, 0 new framebuffers | **0 compiled; worst frame 19 ms (median 7.0); 0 buffer uploads, 0 new framebuffers** |
+| Pause → Restart | 0 compiled; worst frame 20 ms (median 9.7); 0 buffer uploads, 0 new framebuffers | **0 compiled; worst frame 12 ms (median 6.6); 0 buffer uploads, 0 new framebuffers** |
+| Back to the menu → Drive again | 0 compiled; worst frame 17 ms (median 9.7); 0 buffer uploads, 0 new framebuffers | **0 compiled; worst frame 15 ms (median 6.4); 0 buffer uploads, 0 new framebuffers** |
+
+First entry into the tunnel straight after loading (Drive tap, car placed before Portier): live build, High, straight to Portier after the Drive tap: 18 programs compiled at the portal, worst frame 963 ms; Medium: 0 programs compiled after loading (Drive tap worst frame 27 ms, tunnel entry worst frame 12 ms); Low: 0 programs compiled after loading (Drive tap worst frame 31 ms, tunnel entry worst frame 10 ms).
+
+**Steadier frames.** CPU and allocation profiles of the same 80 / 60 driving frames (cockpit,
+High, approaching Casino Square), live build → this build: main-thread work per frame
+**13.4 → 10.2 ms** (of which three.js re-deriving material programs, `getParameters`
+alone: 0.83 → 0.00 ms; the garbage collector: 1.14 → 1.03 ms); JS allocated per frame
+**1092 → 394 KB**; programs re-derived per frame ~100 → **0** (counted per material: every
+material now stays in one configuration). What remains of the garbage is mostly the physics
+step (left as it is: no physics changes) and three.js's own draw loop. JS heap after loading
+217.2 → 202.1 MB; GPU geometries / textures 358 / 50 → 484 / 57.
+
+**Memory** (measured, not changed by this pass): of the ~200 MB JS heap after loading, the
+geometry arrays three.js keeps after upload are 69 MB, and the 36 canvases the procedural
+textures were drawn on hold 103 MB more (the car's decal atlas 4096 × 2048 alone 32 MB, the
+livery 16 MB, the facades 10 MB). Both could be released once uploaded, but three.js re-uploads
+from them if Safari ever drops and restores the WebGL context, so freeing them would turn a
+recoverable context loss into blank textures (or a forced reload): a trade-off left for a test on
+the phone, not made blind.
+
+**Loading** (the same emulated page load, audio on): the live build signalled *ready* after
+3.8 s, but its first frame after it then took 8.7 s (compiling and uploading what the menu's
+first view needed); this build is ready after 11.0 s and its first frame takes 1.3 s (an ordinary frame for this
+software renderer). To the first rendered frame: 12.5 s → 12.3 s. The warm-up takes 2.1 s of the load here
+(76 programs: the on-screen ones plus those for the mirrors, the reflection cube and the
+shadow map; one triangle per object drawn into 2 × 2 px uploads everything) and the audio graph
+110 ms - the work the menu, the Drive tap and the tunnel used to do mid-drive, done once
+under the loading screen. Not measured on a phone.
+
+**Nothing else changed** (same tests as below): acceptance checks **43 / 43**; language and
+touch **74 / 74**; lap check at racing speed **12 / 12** (both mirrors live); materials
+all distinguishable; tunnel exposure 2.38 inside, entry 1.83 s, exit settled
+1.2 s (unchanged); circuit inspection passes on High, Medium and Low; braking / traction and the
+straight line pass (no physics changes). The image is the same: the mirrors' render target, the
+T-cam and the driver's eye in the tunnel, at Casino Square and La Rascasse, with the reflection
+cube settled, match the live build pixel for pixel (99th-percentile difference 0-1 / 255). Draw
+calls per frame (cockpit, all passes) 328 → 323, triangles 745 k → 726 k (the
+reflection cube refreshes on a 7-frame cycle).
+
 ## 2026 track-surface upgrade: what was tested, and how
 
 Same environment as below (Chromium emulating an iPhone, software WebGL; **no phone, no GPU**).
