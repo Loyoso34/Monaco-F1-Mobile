@@ -12,6 +12,7 @@ const DEBUG = {
   autopilot: P.get('autopilot') === '1', shot: P.get('shot'), noaudio: P.get('noaudio') === '1',
   start: P.get('start'), cam: P.get('cam'), quality: P.get('q'), fps: P.get('fps') === '1', s: P.get('s'),
   norender: P.get('norender') === '1', cine: P.get('cine'), bench: P.get('bench') === '1', laps: +(P.get('laps') || 1), secs: +(P.get('secs') || 150),
+  sw: P.get('sw') === '1',   // register the service worker on http://localhost too (tools/offline-test.mjs)
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -726,7 +727,7 @@ function openSettings(app) {
 }
 
 // ---------------------------------------------------------------------------------------------
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || DEBUG.sw)) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 boot().then(() => {
