@@ -60,14 +60,14 @@ async function boot() {
     import('./carmodel.js'), import('./carspec.js'), import('./physics.js'), import('./autopilot.js'),
   ]);
   setProgress(0.40, 'ld.circuit');
-  const [trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins] = await Promise.all([
+  const [trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins, ghost, raceline] = await Promise.all([
     import('./trackmesh.js'), import('./scenery.js'), import('./corridor.js'), import('./cameras.js'), import('./controls.js'), import('./timing.js'),
     import('./hud.js'), import('./fx.js'), import('./audio.js'), import('./perf.js'), import('./envmap.js'),
-    import('./mirrors.js'), import('./lighting.js'), import('./carenv.js'), import('./shade.js'), import('./warmup.js'), import('./rttwins.js'),
+    import('./mirrors.js'), import('./lighting.js'), import('./carenv.js'), import('./shade.js'), import('./warmup.js'), import('./rttwins.js'), import('./ghost.js'), import('./raceline.js'),
   ]);
   setProgress(0.48, 'ld.build');
   await nextFrame();
-  App = await setup({ carmodel, carspec, physics, autopilot, trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins });
+  App = await setup({ carmodel, carspec, physics, autopilot, trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins, ghost, raceline });
 }
 
 async function setup(M) {
@@ -175,6 +175,13 @@ async function setup(M) {
   // keep their configuration, so no material changes program while driving (js/perf.js)
   perf.onTier = (t, adaptive) => { mirrors.setTier(t); if (!adaptive) carEnv.setTier(t); standIn.castShadow = sun.castShadow; };
   const veh = new M.physics.Vehicle(track, { assists: settings.assists });
+  // the ghost car (js/ghost.js): built from the car's own shape, in the scene from the start (so
+  // the warm-up compiles and uploads it), hidden until there is a reference lap to replay
+  const ghost = new M.ghost.Ghost(car.root);
+  scene.add(ghost.root);
+  // the racing line assist (js/raceline.js): the test driver's line on the road, off by default
+  const lineOverlay = M.raceline.buildLineOverlay(track, racingLine);
+  scene.add(lineOverlay);
   setProgress(0.86, 'ld.shaders'); await nextFrame();
 
   const rig = new M.cameras.CameraRig(camera);
@@ -187,7 +194,7 @@ async function setup(M) {
   const auto = new M.autopilot.Autopilot(track, racingLine, { pace: 0.92 });
 
   const app = {
-    THREE, M, renderer, scene, camera, sun, hemi, perf, track, tm, sc, car, veh, rig, controls, timing, hud, fx, audio, auto, mirrors, env, carEnv, rtTwins, carShade, shadeMs, carSunShade: 0,
+    THREE, M, renderer, scene, camera, sun, hemi, perf, track, tm, sc, car, veh, rig, controls, timing, hud, fx, audio, auto, mirrors, env, carEnv, rtTwins, ghost, lineOverlay, carShade, shadeMs, carSunShade: 0,
     state: 'loading', simTime: 0, acc: 0, crashT: 0, exposure: 1, daylight: 1, lightS: null,
     LIGHT, lightCols: { sky: new THREE.Color(LIGHT.sky), ground: new THREE.Color(LIGHT.ground), lamp: new THREE.Color(0xffe2bd), floor: new THREE.Color(0x3a3733) },
     cine: { idx: -1, t: 0 }, lastFrame: performance.now(), fpsShown: settings.showFps || DEBUG.fps,
@@ -270,6 +277,7 @@ function enterMenu(app) {
   app.audio.setEngineOn(false);
   app.fx.clear();
   app.hud.clearMessages(); app.timing.messages.length = 0;
+  app.ghost.hide();
   $('menuBest').textContent = menuBestText(app.timing.best);
   startCine(app, DEBUG.cine ? +DEBUG.cine : 0);
 }
@@ -453,15 +461,14 @@ function tick(app) {
       }
     }
     rig.update(dt, veh, car.root, car.chassis, { curb: Math.max(...veh.curb) });
+    updateGhost(app);
     car.tcamPod.visible = rig.mode !== 'tcam';
     const hel = car.find('helmet'); if (hel) hel.visible = rig.mode !== 'cockpit';
     audio.update(dt, veh, track);
     hud.update(dt, veh, timing, app.simTime, app.fpsShown ? `${app.perf.fps} fps · ${app.renderer.info.render.calls} dc` : null);
   }
-  if (app.state === 'paused') {
-    // keep rendering the frozen scene (cheap) for a stable background
-  }
   fx.update(app.state === 'paused' ? 0 : dt);
+  app.lineOverlay.visible = !!settings.racingLine && (app.state === 'driving' || app.state === 'paused' || app.state === 'crashed');
   // debug / inspection hook (tools/views.mjs): fixed camera at a given position
   if (app.freeCam) {
     const fc = app.freeCam;
@@ -477,10 +484,12 @@ function tick(app) {
   }
   app.sc.waterNormal.offset.x += dt * 0.004; app.sc.waterNormal.offset.y += dt * 0.0025;
   const tB = performance.now();
-  if (!DEBUG.norender) {
+  if (!DEBUG.norender && !resting(app, now)) {
     const cp = app.car.root.position;
     app.carEnv.update(app._envPos ? app._envPos.set(cp.x, cp.y + 0.9, cp.z) : (app._envPos = new app.THREE.Vector3(cp.x, cp.y + 0.9, cp.z)));
     app.mirrors.update(app.camera); app.renderer.render(app.scene, app.camera);
+    const c = app.renderer.domElement;
+    app.redraw = false; app.drawnAt = now; app.drawnW = c.width; app.drawnH = c.height;
   }
   const tC = performance.now();
   const st = app.stats || (app.stats = { simMs: 0, renderMs: 0, maxSimMs: 0 });
@@ -488,6 +497,17 @@ function tick(app) {
   if (app.rig.mode !== app.__hudCam) { app.__hudCam = app.rig.mode; $('hud').classList.toggle('cockpitView', app.rig.mode === 'cockpit'); }
   app.perf.frame(dtMs, settings.gfx === 'auto' && !DEBUG.quality && !app.benchNoAdapt);
   if (app.bench) benchFrame(app, dtMs);
+}
+
+// Paused, nothing on the canvas moves: the last frame stays on it and the GPU rests (no scene,
+// mirrors or reflection cube re-rendered, and the pause panel's backdrop blur is not recomputed
+// over a changing image) - a phone left on the pause screen stays cool and saves its battery.
+// It is drawn again when something changed (a graphics change and its warm-up, a resize, a
+// restored context, the app back in the foreground) and once a second in any case.
+function resting(app, now) {
+  if (app.state !== 'paused' || app.redraw) return false;
+  const c = app.renderer.domElement;
+  return c.width === app.drawnW && c.height === app.drawnH && now - (app.drawnAt || 0) < 1000;
 }
 
 // WebGL context lost and restored (iOS can drop it while the app is in the background, and a GPU
@@ -505,9 +525,20 @@ function watchContext(app) {
       app.carEnv.primed = false; app.carEnv.face = 0;
       for (const m of app.mirrors.list) m.valid = false;
       app.restored = (app.restored || 0) + 1;
-      app.M.warmup.warmUp(app).catch((e) => console.error(e));
+      app.redraw = true;
+      app.M.warmup.warmUp(app).catch((e) => console.error(e)).finally(() => { app.redraw = true; });
     } catch (e) { console.error('context restore', e); }
   }, false);
+}
+
+// The ghost car at the same time into its lap as the player (the reference lap the delta uses);
+// hidden before the first line crossing, once its lap is over, and when switched off in Settings.
+function updateGhost(app) {
+  const g = app.ghost, tm = app.timing;
+  const active = app.state === 'driving' || app.state === 'paused' || app.state === 'crashed';
+  const data = active && settings.ghost && tm.state === 'running' ? tm.refGhost() : null;
+  if (!data || !g.place(data, app.simTime - tm.lapStart)) { g.hide(); return; }
+  g.show(app.car.root.position, app.camera.position);
 }
 
 // Fixed 240 Hz sub-steps from an accumulator. The driver's inputs are sampled once per frame;
@@ -634,7 +665,7 @@ function bindUI(app) {
   });
   // focus loss: pause the simulation, freeze the timer, clear touches, wait for Resume
   const lost = () => { app.controls.clear(); if (app.state === 'driving') pause(app, 'focus'); else app.audio.suspend(); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) lost(); else if (app.state === 'menu') app.audio.resume(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) lost(); else { app.redraw = true; if (app.state === 'menu') app.audio.resume(); } });
   window.addEventListener('blur', lost);
   window.addEventListener('pagehide', lost);
   // orientation: portrait shows the rotate prompt (CSS); treat it like a pause
@@ -656,8 +687,7 @@ function openSettings(app) {
     const el = $(id);
     const sync = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(settings[key]) === b.dataset.v || (key === 'camera' && app.rig.mode === b.dataset.v)));
     el.querySelectorAll('button').forEach(b => onTap(b, () => {
-      settings[key] = key === 'showFps' ? b.dataset.v === '1' : b.dataset.v;
-      if (key === 'showFps') settings[key] = b.dataset.v === '1';
+      settings[key] = b.dataset.v;
       saveSettings(); onSet && onSet(settings[key]); sync();
     }));
     sync();
@@ -665,10 +695,18 @@ function openSettings(app) {
   seg('segCam', 'camera', (v) => { app.rig.setMode(v); });
   // a graphics change chosen in Settings may switch shadows or the reflection cube: compile what
   // the new tier needs now, while paused, not on the next frames of driving
-  seg('segGfx', 'gfx', (v) => { app.perf.setTier(v === 'auto' ? app.M.perf.autoTier() : v); app.M.warmup.warmUp(app).catch(() => {}); });
+  seg('segGfx', 'gfx', (v) => { app.perf.setTier(v === 'auto' ? app.M.perf.autoTier() : v); app.redraw = true; app.M.warmup.warmUp(app).catch(() => {}).finally(() => { app.redraw = true; }); });
   seg('segAssist', 'assists', (v) => { app.veh.assists = v; });
-  $('segFps').querySelectorAll('button').forEach(b => b.classList.toggle('on', (settings.showFps ? '1' : '0') === b.dataset.v));
-  $('segFps').querySelectorAll('button').forEach(b => onTap(b, () => { settings.showFps = b.dataset.v === '1'; app.fpsShown = settings.showFps; $('fps').style.display = app.fpsShown ? 'block' : 'none'; saveSettings(); $('segFps').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }));
+  // off / on choices (data-v 0 / 1) kept as booleans
+  const segBool = (id, key, onSet) => {
+    const el = $(id);
+    const sync = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', (settings[key] ? '1' : '0') === b.dataset.v));
+    el.querySelectorAll('button').forEach(b => onTap(b, () => { settings[key] = b.dataset.v === '1'; saveSettings(); onSet(settings[key]); sync(); }));
+    sync();
+  };
+  segBool('segFps', 'showFps', (v) => { app.fpsShown = v; $('fps').style.display = v ? 'block' : 'none'; });
+  segBool('segGhost', 'ghost', (v) => { if (v) updateGhost(app); else app.ghost.hide(); app.redraw = true; });
+  segBool('segLine', 'racingLine', () => { app.redraw = true; });
   app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
   onTap($('btnClearBest'), () => { clearBest(); app.timing.clearBest(); app.__bestCleared = true; $('btnClearBest').textContent = t('set.cleared'); });
   onTap($('btnSettingsBack'), () => { panel.classList.remove('on'); app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear'); if (app.state === 'menu') $('menuBest').textContent = menuBestText(app.timing.best); });

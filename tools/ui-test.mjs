@@ -98,7 +98,7 @@ async function runLanguage(lang) {
   await touchTap('#btnSettings', { drift: 8 });
   check(`[${lang}] Settings opens on the first tap (thumb drifting 8 px)`, await ev(() => document.getElementById('settings').classList.contains('on')));
   await audit('settings', lang);
-  for (const [seg, v] of [['segGfx', 'medium'], ['segGfx', 'auto'], ['segAssist', 'off'], ['segAssist', 'standard'], ['segFps', '1'], ['segFps', '0'], ['segCam', 'tcam'], ['segCam', 'cockpit']]) {
+  for (const [seg, v] of [['segGfx', 'medium'], ['segGfx', 'auto'], ['segAssist', 'off'], ['segAssist', 'standard'], ['segFps', '1'], ['segFps', '0'], ['segGhost', '0'], ['segGhost', '1'], ['segLine', '1'], ['segLine', '0'], ['segCam', 'tcam'], ['segCam', 'cockpit']]) {
     await touchTap(`#${seg} [data-v="${v}"]`, { drift: 6 });
     const on = await ev(([s, v]) => document.querySelector(`#${s} [data-v="${v}"]`).classList.contains('on'), [seg, v]);
     check(`[${lang}] ${seg} → ${v} on the first tap`, on);
@@ -106,7 +106,7 @@ async function runLanguage(lang) {
   const other = lang === 'tr' ? 'en' : 'tr';
   await touchTap(`#segLang [data-lang="${other}"]`);
   const sw = await ev(() => ({ lang: document.documentElement.lang, title: document.querySelector('#settings h2').textContent }));
-  check(`[${lang}] Language row in Settings switches to ${other} instantly`, sw.lang === other, JSON.stringify(sw));
+  check(`[${lang}] Language switch in Settings changes to ${other} instantly`, sw.lang === other, JSON.stringify(sw));
   await touchTap(`#segLang [data-lang="${lang}"]`);
   await touchTap('#btnSettingsBack', { drift: 8 });
   check(`[${lang}] Done closes Settings on the first tap, and its late click does not hit the menu underneath`, !(await ev(() => document.getElementById('settings').classList.contains('on'))) && await ev(() => window.__app.state) === 'menu');

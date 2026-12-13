@@ -49,7 +49,7 @@ export class Hud {
     }
     if (this.acc < 0.05) return;
     this.acc = 0;
-    const kmh = Math.round(car.speed * 3.6 * (car.vx * Math.sin(-car.psi) + car.vz * -Math.cos(car.psi) < -0.5 ? 1 : 1));
+    const kmh = Math.round(car.speed * 3.6);
     this.set('speed', this.el.speed, String(kmh));
     this.set('gear', this.el.gear, car.reverse ? 'R' : (car.speed < 0.6 && car.input.throttle < 0.05 ? 'N' : String(car.gear)));
     // rev lights: green 5 / red 5 / blue 5 from ~9,800 rpm to the shift point; flash at the limit
