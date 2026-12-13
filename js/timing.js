@@ -8,7 +8,13 @@
 // against it (the last completed lap stands in until a best lap with a record exists).
 // Ghost: every lap also records the car's pose 20 times a second of lap time; the reference
 // lap's poses are stored with it and replayed as the ghost car (js/ghost.js).
-import { loadBest, saveBest } from './settings.js';
+// Sectors: the lap's three sectors (boundaries in track.sectors). Each one completed is rated
+// 'p' (purple: the best time ever set in it), 'g' (green: faster than the reference lap there),
+// 'y' (yellow: slower) or 'x' (the lap is invalid); the best sectors of valid laps are stored
+// and their sum is the ideal lap.
+// The line and the sector lines are timed at the moment the car reached them, interpolated
+// within the frame, so a lap time does not depend on the frame rate.
+import { loadBest, saveBest, loadSectors, saveSectors } from './settings.js';
 
 const STEP = 10;                                  // ~metres between the points of a lap's time trace
 export const GHOST_HZ = 20;                       // ghost poses per second of lap time
@@ -18,7 +24,8 @@ const GHOST_MAX_S = 300;                          // a longer lap keeps no ghost
 // the car's pose at every 1/GHOST_HZ s of lap time, interpolated between frames
 class GhostRecorder {
   constructor() { this.buf = new Float32Array(GHOST_MAX_S * GHOST_HZ * GHOST_STRIDE); this.n = 0; this.prev = new Float32Array(GHOST_STRIDE); this.prevT = 0; this.ok = false; }
-  start(pose) { this.n = 0; this.ok = true; this.prevT = 0; this.prev.set(pose); this.add(0, pose); }
+  // (t0: how far into the lap the car already is, the line having been crossed within the frame)
+  start(pose, t0 = 0) { this.n = 0; this.ok = true; this.prevT = t0; this.prev.set(pose); this.add(t0, pose); }
   add(t, pose) {
     if (!this.ok) return;
     const H = 1 / GHOST_HZ, S = GHOST_STRIDE;
@@ -49,6 +56,8 @@ export class Timing {
     this.bestGhost = this.bestTrace && b.ghostData && b.ghostData.length >= (b.time - 0.5) * GHOST_HZ * GHOST_STRIDE ? b.ghostData : null;
     this.lastTrace = null; this.lastGhost = null;
     this.rec = new GhostRecorder(); this.pose = new Float32Array(GHOST_STRIDE);
+    this.secS = track.sectors.slice(0, 2);       // the S1|S2 and S2|S3 lines (m from the line)
+    this.bestSec = loadSectors() || this._sectorsOf(this.bestTrace) || [null, null, null];
     this.messages = [];
     this.reset();
   }
@@ -57,8 +66,21 @@ export class Timing {
     this.lapStart = 0; this.nextCp = 0; this.invalid = false; this.invalidReason = '';
     this.last = null; this.lapNo = 0; this.prevS = null; this.prevSign = 0;
     this.trace = null; this.traceN = 0; this.prevT = 0;
+    // sectors of the lap in progress: time, rating; the last split (shown for a moment by the
+    // HUD) and the last lap's ratings (shown at the start of the next one)
+    this.secN = 0; this.secT = [null, null, null]; this.secAt = [0, 0]; this.secCls = ['', '', ''];
+    this.split = null; this.lapCls = null; this.lapClsAt = 0; this.refSec = null; this.refSplit = null;
   }
-  clearBest() { this.best = null; this.bestTrace = null; this.bestGhost = null; }
+  clearBest() { this.best = null; this.bestTrace = null; this.bestGhost = null; this.bestSec = [null, null, null]; }
+  // sum of the best sectors (null until each has one)
+  ideal() { return this.bestSec.every((x) => x != null) ? this.bestSec[0] + this.bestSec[1] + this.bestSec[2] : null; }
+  // a traced lap's time at the two sector lines and the lap's end, and its three sector times
+  _splitsOf(trace) {
+    if (!trace) return null;
+    const at = (sb) => { const x = sb / this.step, i = Math.min(Math.floor(x), trace.length - 2); return trace[i] + (trace[i + 1] - trace[i]) * (x - i); };
+    return [at(this.secS[0]), at(this.secS[1]), trace[trace.length - 1]];
+  }
+  _sectorsOf(trace) { const a = this._splitsOf(trace); return a && [a[0], a[1] - a[0], a[2] - a[1]]; }
   // the ghost of the lap the delta compares against (null: none recorded)
   refGhost() { return this.bestTrace ? this.bestGhost : this.lastTrace ? this.lastGhost : null; }
 
@@ -83,7 +105,7 @@ export class Timing {
 
   update(car, simTime) {
     const T = this.T, s = car.s, L = T.L;
-    const pt = this.prevT; this.prevT = simTime;
+    const pt = this.prevT; this.prevT = simTime; this.now = simTime;
     const pose = this.pose;
     pose[0] = car.x; pose[1] = car.y + car.heave; pose[2] = car.z; pose[3] = car.yRoadPitch; pose[4] = car.psi; pose[5] = -car.yRoadRoll;
     if (this.prevS === null) { this.prevS = s; return; }
@@ -98,9 +120,20 @@ export class Timing {
     const onTrack = Math.abs(car.d) < Math.max(T.sample(T.barL, s), T.sample(T.barR, s)) + 1;
     let started = false;
     if (crossedLine && onTrack) {
-      // (the frame on the line ends the lap's ghost and starts the next one's)
-      if (ds > 0 && vAlong > 0) { if (this.state === 'running') this.rec.add(simTime - this.lapStart, pose); this._forwardCross(simTime); started = true; }
+      // the moment the car reached the line, within this frame; (the frame on the line ends the
+      // lap's ghost and starts the next one's)
+      const tx = pt + (simTime - pt) * Math.max(0, Math.min(1, (L - ps) / ds));
+      if (ds > 0 && vAlong > 0) { if (this.state === 'running') this.rec.add(simTime - this.lapStart, pose); this._forwardCross(tx); started = true; }
       else if (ds < 0) this._reverseCross();
+    }
+    // sector lines (the time interpolated within the frame, as for the line)
+    if (this.state === 'running' && !started && ds > 0 && this.secN < 2) {
+      const sb = this.secS[this.secN], a = T.deltaS(ps, sb);
+      if (a > 0 && T.deltaS(sb, s) >= 0) {
+        const split = pt + (simTime - pt) * Math.min(1, a / ds) - this.lapStart;
+        this._sector(this.secN, split - (this.secN ? this.secAt[this.secN - 1] : 0), split);
+        this.secAt[this.secN++] = split;
+      }
     }
     // the lap's time trace: when the car passes each 10 m point (interpolated within the frame)
     if (this.state === 'running' && this.trace && !started && ds > 0) {
@@ -139,6 +172,14 @@ export class Timing {
       return;
     }
     const complete = this.nextCp >= this.T.checkpoints.length;
+    if (complete && this.secN === 2) {
+      this._sector(2, t - this.lapStart - this.secAt[1], t - this.lapStart);
+      if (!this.invalid) {
+        for (let i = 0; i < 3; i++) if (this.bestSec[i] == null || this.secT[i] < this.bestSec[i]) this.bestSec[i] = this.secT[i];
+        saveSectors(this.bestSec);
+      }
+      this.lapCls = this.secCls.slice(); this.lapClsAt = t;
+    }
     if (complete && !this.invalid) {
       const lap = t - this.lapStart;
       this.last = lap;
@@ -162,7 +203,18 @@ export class Timing {
   _startLap(t) {
     this.state = 'running'; this.lapStart = t; this.nextCp = 0; this.invalid = false; this.invalidReason = ''; this.lapNo++;
     this.trace = new Array(this.nPts); this.trace[0] = 0; this.traceN = 1;
-    this.rec.start(this.pose);
+    this.rec.start(this.pose, (this.now ?? t) - t);
+    // this lap's sectors, rated against the reference lap's (the one the delta compares against)
+    const ref = this.bestTrace || this.lastTrace;
+    this.secN = 0; this.secT = [null, null, null]; this.secCls = ['', '', ''];
+    this.refSplit = this._splitsOf(ref); this.refSec = this._sectorsOf(ref);
+  }
+  // a sector completed: its time t and the lap's time at its end
+  _sector(i, t, split) {
+    const best = this.bestSec[i], ref = this.refSec;
+    const cls = this.invalid ? 'x' : best == null || t < best ? 'p' : ref && t < ref[i] ? 'g' : 'y';
+    this.secT[i] = t; this.secCls[i] = cls;
+    this.split = { i, t, cls, d: this.refSplit ? split - this.refSplit[i] : null, at: this.now };
   }
 }
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(3).padStart(6, '0')}`; }

@@ -243,7 +243,12 @@ function renderCineLabel(shot) {
   if (shot.labelLang) nm.lang = shot.labelLang;
   el.append(sm, nm);
 }
-function menuBestText(best) { return best ? t('menu.best', { t: fmtTime(best) }) : t('menu.first'); }
+// the best lap on the menu, and the ideal lap (the best sectors' sum) under it when lower
+function renderMenuBest(app) {
+  const el = $('menuBest'), tm = app.timing, ideal = tm.ideal();
+  el.textContent = tm.best ? t('menu.best', { t: fmtTime(tm.best) }) : t('menu.first');
+  if (tm.best && ideal != null && ideal < tm.best - 0.0005) { const sm = document.createElement('small'); sm.textContent = t('menu.ideal', { t: fmtTime(ideal) }); el.appendChild(sm); }
+}
 
 function updateCine(app, dt) {
   const { track, camera, THREE } = app;
@@ -278,7 +283,7 @@ function enterMenu(app) {
   app.fx.clear();
   app.hud.clearMessages(); app.timing.messages.length = 0;
   app.ghost.hide();
-  $('menuBest').textContent = menuBestText(app.timing.best);
+  renderMenuBest(app);
   startCine(app, DEBUG.cine ? +DEBUG.cine : 0);
 }
 
@@ -413,7 +418,9 @@ function tick(app) {
   const { veh, car, rig, timing, hud, audio, controls, fx, track } = app;
   const tA = performance.now();
 
-  if (app.state === 'menu' || app.state === 'loadingDone') {
+  // Settings open over the menu: the cinematic waits behind the panel (and the GPU rests, below)
+  const menuStill = app.state === 'menu' && settingsOpen(app);
+  if ((app.state === 'menu' && !menuStill) || app.state === 'loadingDone') {
     // autopilot lap behind the cinematic camera
     const inp = app.auto.update(veh, dt);
     veh.setInput(inp.steer, inp.throttle, inp.brake);
@@ -484,7 +491,8 @@ function tick(app) {
   }
   app.sc.waterNormal.offset.x += dt * 0.004; app.sc.waterNormal.offset.y += dt * 0.0025;
   const tB = performance.now();
-  if (!DEBUG.norender && !resting(app, now)) {
+  const rest = resting(app, now);
+  if (!DEBUG.norender && !rest) {
     const cp = app.car.root.position;
     app.carEnv.update(app._envPos ? app._envPos.set(cp.x, cp.y + 0.9, cp.z) : (app._envPos = new app.THREE.Vector3(cp.x, cp.y + 0.9, cp.z)));
     app.mirrors.update(app.camera); app.renderer.render(app.scene, app.camera);
@@ -495,17 +503,21 @@ function tick(app) {
   const st = app.stats || (app.stats = { simMs: 0, renderMs: 0, maxSimMs: 0 });
   st.simMs += (tB - tA - st.simMs) * 0.05; st.renderMs += (tC - tB - st.renderMs) * 0.05; st.maxSimMs = Math.max(st.maxSimMs * 0.999, tB - tA);
   if (app.rig.mode !== app.__hudCam) { app.__hudCam = app.rig.mode; $('hud').classList.toggle('cockpitView', app.rig.mode === 'cockpit'); }
-  app.perf.frame(dtMs, settings.gfx === 'auto' && !DEBUG.quality && !app.benchNoAdapt);
+  // (a frame not drawn says nothing about the GPU: kept out of the automatic quality)
+  app.perf.frame(dtMs, settings.gfx === 'auto' && !DEBUG.quality && !app.benchNoAdapt && !rest);
   if (app.bench) benchFrame(app, dtMs);
 }
 
-// Paused, nothing on the canvas moves: the last frame stays on it and the GPU rests (no scene,
-// mirrors or reflection cube re-rendered, and the pause panel's backdrop blur is not recomputed
-// over a changing image) - a phone left on the pause screen stays cool and saves its battery.
+// Paused, or in Settings over the menu, nothing on the canvas moves: the last frame stays on it
+// and the GPU rests (no scene, mirrors or reflection cube re-rendered, and the panel's backdrop
+// blur is not recomputed over a changing image) - a phone left on the pause screen stays cool
+// and saves its battery, and the Settings controls stay responsive on a slower phone.
 // It is drawn again when something changed (a graphics change and its warm-up, a resize, a
 // restored context, the app back in the foreground) and once a second in any case.
+function settingsOpen(app) { return (app.setEl || (app.setEl = $('settings'))).classList.contains('on'); }
 function resting(app, now) {
-  if (app.state !== 'paused' || app.redraw) return false;
+  const still = app.state === 'paused' || (app.state === 'menu' && settingsOpen(app));
+  if (!still || app.redraw) return false;
   const c = app.renderer.domElement;
   return c.width === app.drawnW && c.height === app.drawnH && now - (app.drawnAt || 0) < 1000;
 }
@@ -651,7 +663,7 @@ function bindUI(app) {
   });
   // a language switch re-renders all text built in code, wherever the game is
   onLang(() => {
-    if (app.state === 'menu') { $('menuBest').textContent = menuBestText(app.timing.best); renderCineLabel(SHOTS[app.cine.idx % SHOTS.length]); }
+    if (app.state === 'menu') { renderMenuBest(app); renderCineLabel(SHOTS[app.cine.idx % SHOTS.length]); }
     $('pauseSub').textContent = t(app.pauseReason === 'focus' ? 'pause.focus' : 'pause.sub');
     if (app.veh.damage.undriveable) $('crashMsg').textContent = t('crash.cell', { r: tReason(app.veh.damage.reason) });
     if ($('settings').classList.contains('on')) $('btnClearBest').textContent = t(app.__bestCleared ? 'set.cleared' : 'set.clear');
@@ -709,7 +721,7 @@ function openSettings(app) {
   segBool('segLine', 'racingLine', () => { app.redraw = true; });
   app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
   onTap($('btnClearBest'), () => { clearBest(); app.timing.clearBest(); app.__bestCleared = true; $('btnClearBest').textContent = t('set.cleared'); });
-  onTap($('btnSettingsBack'), () => { panel.classList.remove('on'); app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear'); if (app.state === 'menu') $('menuBest').textContent = menuBestText(app.timing.best); });
+  onTap($('btnSettingsBack'), () => { panel.classList.remove('on'); app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear'); if (app.state === 'menu') renderMenuBest(app); });
   panel.classList.add('on');
 }
 

@@ -162,6 +162,13 @@ check('Engine pulls through the tunnel', tv.length > 10 && tv[tv.length - 1][1] 
 check('Individual downshifts approaching the Nouvelle Chicane', lap.log.chicaneDown >= 3, `${lap.log.chicaneDown} downshifts`);
 const msg = await page.textContent('#msg1') + ' ' + await page.textContent('#msg2');
 check('Completed time displayed while the next lap runs', /Lap|Personal best/.test(msg) && (await ev(() => window.__app.timing.state)) === 'running', msg.trim());
+// sectors: the three sector times add up to the lap, each rated, the lap's ratings and its split
+// shown by the timing tower as the next lap begins, the best sectors stored
+const sec = await ev(() => { const a = window.__app, tm = a.timing; return { t: tm.bestSec, lap: tm.last, cls: tm.lapCls, bar: [...document.querySelectorAll('#secs i')].map(i => i.className), delta: document.getElementById('tDelta').textContent, stored: localStorage.getItem('monacoTT.sectors.v1') }; });
+const sum = sec.t.reduce((x, y) => x + y, 0);
+check('Three sector times that add up to the lap time', sec.t.every(x => x > 5) && Math.abs(sum - sec.lap) < 1e-6, sec.t.map(x => x.toFixed(3)).join(' + ') + ` = ${sum.toFixed(3)} s`);
+check('Sectors rated and shown in the timing tower', sec.cls && sec.cls.every(c => 'pgyx'.includes(c)) && sec.bar.join(' ') === sec.cls.join(' ') && /^S3 /.test(sec.delta), `bar [${sec.bar.join(' ')}], split "${sec.delta}"`);
+check('Best sectors saved locally', !!sec.stored && JSON.parse(sec.stored).length === 3);
 
 // ---- corner cut at the Nouvelle Chicane -----------------------------------------------------------
 await ev(() => {

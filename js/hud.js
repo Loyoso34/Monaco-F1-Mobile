@@ -10,6 +10,7 @@ export class Hud {
     this.el = { cur: $('tCur'), delta: $('tDelta'), last: $('tLast'), best: $('tBest'), lap: $('lapNo'), gear: $('gear'), speed: $('speed'), revs: $('revs'), m1: $('msg1'), m2: $('msg2'), camLabel: $('camLabel'), fps: $('fps') };
     for (let i = 0; i < 15; i++) { const d = document.createElement('i'); this.el.revs.appendChild(d); }
     this.revEls = [...this.el.revs.children];
+    this.secEls = [...document.getElementById('secs').children];
     this.acc = 0; this.queue = []; this.showing = [null, null];
     this.dmgEls = {};
     for (const id of ['fwL', 'fwR', 'nose', 'wheelFL', 'wheelFR', 'body', 'wheelRL', 'wheelRR', 'rw']) this.dmgEls[id] = document.getElementById('dm-' + id);
@@ -63,12 +64,22 @@ export class Hud {
     const cur = timing.current(simTime);
     this.set('cur', this.el.cur, timing.state === 'out' ? '0:00.000' : fmtTime(cur));
     this.el.cur.classList.toggle('invalid', timing.invalid);
-    // live delta to the reference lap (js/timing.js): − ahead (green), + behind (red)
-    const dl = timing.delta ? timing.delta(car.s, simTime) : null;
+    // live delta to the reference lap (js/timing.js): − ahead (green), + behind (red); held for
+    // a moment at each sector line and at the line (the split), with the sector's number
+    const running = timing.state === 'running';
+    const sp = running && timing.split && simTime - timing.split.at < 2.5 ? timing.split : null;
+    const dl = sp ? sp.d : timing.delta ? timing.delta(car.s, simTime) : null;
     const da = dl == null ? 0 : Math.abs(dl);
-    this.set('delta', this.el.delta, dl == null ? '' : `${dl < 0 ? '−' : '+'}${da < 10 ? da.toFixed(3) : da.toFixed(1)}`);
-    const dc = dl == null ? 'delta' : dl < 0 ? 'delta ahead' : 'delta behind';
+    const dTxt = dl == null ? '' : `${dl < 0 ? '−' : '+'}${da < 10 ? da.toFixed(3) : da.toFixed(1)}`;
+    this.set('delta', this.el.delta, sp ? `S${sp.i + 1}  ${dl == null ? (sp.t < 60 ? sp.t.toFixed(3) : fmtTime(sp.t)) : dTxt}` : dTxt);
+    const dc = dl == null ? (sp ? 'delta split' : 'delta') : dl < 0 ? 'delta ahead' : 'delta behind';
     if (this.prev.deltaCls !== dc) { this.prev.deltaCls = dc; this.el.delta.className = dc; }
+    // sectors of this lap (the last lap's for the first seconds of the next)
+    const held = running && timing.lapCls && timing.secN === 0 && simTime - timing.lapClsAt < 4 ? timing.lapCls : null;
+    for (let i = 0; i < 3; i++) {
+      const c = !running ? '' : held ? held[i] : timing.secCls[i] || (i === timing.secN ? 'now' : '');
+      if (this.prev['sec' + i] !== c) { this.prev['sec' + i] = c; this.secEls[i].className = c; }
+    }
     this.set('last', this.el.last, fmtTime(timing.last));
     this.set('best', this.el.best, fmtTime(timing.best));
     this.set('lap', this.el.lap, timing.state === 'out' ? t('hud.outLap') : t('hud.lap', { n: timing.lapNo }) + (timing.invalid ? t('hud.invalid') : ''));

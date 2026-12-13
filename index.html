@@ -85,6 +85,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #menu h1 { margin: 0; font-family: var(--f-disp); font-size: clamp(40px, 7.4vw, 68px); font-weight: 700; font-style: italic; letter-spacing: 0.01em; line-height: 0.9; color: #fff; text-shadow: 0 3px 22px rgba(0,0,0,0.55); }
 #menu h1 span { display: block; font-family: var(--f-ui); font-style: normal; font-size: 0.18em; font-weight: 700; letter-spacing: 0.3em; color: #c9ccd3; margin-top: 10px; }
 #menuBest { color: #fff; font-family: var(--f-num); font-size: 15px; letter-spacing: 0.04em; min-height: 1.2em; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+#menuBest small { display: block; margin: 3px 0 0 16px; color: var(--muted); font-size: 12.5px; }
 #menuBest::before { content: ""; display: inline-block; width: 8px; height: 8px; background: var(--yellow); margin-right: 8px; transform: skewX(var(--skew)); }
 .big { position: relative; display: block; width: 100%; padding: 15px 22px; font-family: var(--f-disp); font-size: 22px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; text-align: left; color: #fff; z-index: 0; }
 .big::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); background: rgba(14,15,19,0.76); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -182,7 +183,16 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 /* live delta to the best lap, beside the running time: green = ahead, red = behind */
 #times .delta { position: absolute; left: calc(100% + 6px); top: 25px; z-index: 0; display: none; padding: 4px 12px 2px 10px; font-family: var(--f-num); font-size: 18px; font-weight: 700; line-height: 1.15; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #times .delta::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); border-radius: 2px; }
-#times .delta.ahead, #times .delta.behind { display: block; }
+#times .delta.ahead, #times .delta.behind, #times .delta.split { display: block; }
+#times .delta.split::before { background: var(--glass2); }
+/* sectors: purple the best ever, green faster than the reference lap, yellow slower */
+#times .secs { display: flex; gap: 4px; height: 4px; margin: 3px 0 1px; padding: 0 13px 0 9px; }
+#times .secs i { flex: 1; transform: skewX(var(--skew)); border-radius: 1px; background: rgba(255,255,255,0.16); transition: background-color 0.2s; }
+#times .secs i.now { background: rgba(255,255,255,0.6); }
+#times .secs i.p { background: #b35cff; }
+#times .secs i.g { background: #1fcf5c; }
+#times .secs i.y { background: #f2c418; }
+#times .secs i.x { background: rgba(255,138,152,0.6); }
 #times .delta.ahead::before { background: rgba(22, 150, 76, 0.88); }
 #times .delta.behind::before { background: rgba(196, 26, 46, 0.88); }
 #hudBtns { display: flex; gap: 10px; pointer-events: auto; }
@@ -295,6 +305,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       <div id="times">
         <div class="lapno" id="lapNo" data-i18n="hud.outLap">OUT LAP</div>
         <div class="cur" id="tCur">–:––.–––</div>
+        <div class="secs" id="secs" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="delta" id="tDelta"></div>
         <div class="line"><span class="lbl" data-i18n="hud.last">LAST</span><span id="tLast">–:––.–––</span></div>
         <div class="line best"><span class="lbl" data-i18n="hud.best">BEST</span><span id="tBest">–:––.–––</span></div>

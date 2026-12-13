@@ -38,7 +38,14 @@ export function saveBest(time, trace, ghost) {
   }
   if (!write(BEST, rec) && rec.ghost) { delete rec.ghost; write(BEST, rec); }
 }
-export function clearBest() { try { localStorage.removeItem(BEST); } catch {} }
+// the best time set in each of the three sectors on a valid lap (their sum is the ideal lap)
+const SECT = 'monacoTT.sectors.v1';
+export function loadSectors() {
+  const a = read(SECT);
+  return Array.isArray(a) && a.length === 3 && a.every((x) => x === null || (typeof x === 'number' && x > 1 && x < 600)) ? a : null;
+}
+export function saveSectors(a) { write(SECT, a); }
+export function clearBest() { try { localStorage.removeItem(BEST); localStorage.removeItem(SECT); } catch {} }
 
 export function fmtTime(t) {
   if (t == null || !isFinite(t)) return '–:––.–––';

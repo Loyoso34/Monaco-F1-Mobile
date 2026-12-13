@@ -1,0 +1,130 @@
+// Lap timing without a browser: a synthetic car driven round the real track at known speeds,
+// sampled at different frame rates (steady 120/60/30/24 fps and an irregular 15-120 fps), must
+// get the exact lap and sector times whatever the frame rate; sector ratings (purple / green /
+// yellow / invalid), stored best sectors and the ideal lap are checked on chosen laps.
+//   node tools/timing-test.mjs
+import { buildTrack } from '../js/track-core.js';
+import { Timing } from '../js/timing.js';
+
+// localStorage stand-in (js/settings.js reads and writes through it)
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => { store.set(k, String(v)); },
+  removeItem: (k) => { store.delete(k); },
+};
+
+const T = buildTrack();
+const L = T.L, [b1, b2] = T.sectors;
+const cutZ = T.cutZones.find((z) => z.s0 > b2 && z.s1 > z.s0);   // the first Swimming Pool chicane
+let fails = 0;
+const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  (' + info + ')' : ''}`); if (!ok) fails++; };
+
+// one lap's speed profile: [s from the line, speed (m/s)] steps; the speed changes well away
+// from the line and the sector lines, so the car is at a steady speed where they are crossed
+// (and every lap crosses the line at the same speed: a real car's speed does not jump there)
+const VL = 50;
+function lapProfile(v1, v2, v3) { return [[0, VL], [60, v1], [b1 + 60, v2], [b2 + 60, v3], [L - 60, VL]]; }
+const speedAt = (prof, u) => { let v = prof[0][1]; for (const [s0, sv] of prof) if (u >= s0) v = sv; return v; };
+// the exact time to drive from u0 to u1 (u in m from the lap's line, u1 >= u0)
+function timeOver(prof, u0, u1) {
+  let t = 0;
+  const pts = [u0, ...prof.map((p) => p[0]).filter((s) => s > u0 && s < u1), u1];
+  for (let i = 0; i + 1 < pts.length; i++) t += (pts[i + 1] - pts[i]) / speedAt(prof, pts[i]);
+  return t;
+}
+
+// drive the given laps (profiles) from 40 m before the line; frame intervals from `frames`
+function drive(laps, frames, { cut = -1 } = {}) {
+  const tm = new Timing(T);
+  let lap = -1, u = L - 40;                       // u: m along the lap (from the line); lap -1 = out lap
+  let simTime = 0, k = 0;
+  const car = { s: 0, d: 0, x: 0, y: 0, z: 0, heave: 0, yRoadPitch: 0, psi: 0, yRoadRoll: 0, vx: 0, vz: 0 };
+  const results = [];
+  const place = () => {
+    car.s = T.wrapS(u);
+    const i = T.idxOfS(car.s), prof = laps[Math.max(0, Math.min(laps.length - 1, lap))];
+    const v = speedAt(prof, u >= L ? u - L : u);
+    car.vx = v * T.tx[i]; car.vz = v * T.tz[i];
+    car.d = lap === cut && u > cutZ.s0 + 2 && u < cutZ.s1 - 2 ? 30 : 0;   // off the road in a cut zone after S2
+  };
+  place(); tm.update(car, simTime);
+  while (lap < laps.length) {
+    let dt = frames(k++);
+    // advance exactly through the speed steps
+    while (dt > 1e-12) {
+      const prof = laps[Math.max(0, Math.min(laps.length - 1, lap))];
+      const uu = lap < 0 ? u - L : u;               // the out lap runs on the first lap's profile from -40 m
+      const v = speedAt(prof, Math.max(0, uu) + 1e-9);   // (the same rounding margin as the next step point)
+      const next = [...prof.map((p) => p[0]), L].filter((s) => s > uu + 1e-9);
+      const lim = uu < 0 ? 0 : next.length ? Math.min(...next) : L;
+      const step = Math.min(dt, (lim - uu) / v);
+      u += v * step; dt -= step; simTime += step;
+      if (lap < 0 && u >= L - 1e-9) { u -= L; lap = 0; }
+      else if (lap >= 0 && u >= L - 1e-9) { u -= L; lap++; }
+      if (lap >= laps.length) break;
+    }
+    if (lap >= laps.length) { u = Math.min(u, 5); }
+    place(); tm.update(car, simTime);
+    if (tm.split && (!results.length || results[results.length - 1] !== tm.split)) results.push(tm.split);
+    if (simTime > 2000) break;
+  }
+  return { tm, splits: results };
+}
+
+const fps = (f) => () => 1 / f;
+let seed = 7;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const irregular = () => 1 / (15 + 105 * rnd());
+const rates = [['120 fps', fps(120)], ['60 fps', fps(60)], ['30 fps', fps(30)], ['24 fps', fps(24)], ['15-120 fps', irregular]];
+
+// 1. lap and sector times are exact at every frame rate
+const prof = lapProfile(55, 40, 48);
+const exp = [timeOver(prof, 0, b1), timeOver(prof, b1, b2), timeOver(prof, b2, L)];
+const expLap = exp[0] + exp[1] + exp[2];
+for (const [name, fr] of rates) {
+  store.clear(); seed = 7;
+  const { tm, splits } = drive([prof, prof], fr);
+  const lapErr = Math.abs(tm.last - expLap);
+  const s3 = splits.filter((s) => s.i === 2);
+  const secErr = Math.max(...[0, 1, 2].map((i) => Math.abs(splits.find((s) => s.i === i).t - exp[i])));
+  check(`${name}: lap time exact`, lapErr < 1e-6, `${tm.last.toFixed(6)} s, expected ${expLap.toFixed(6)}, error ${(lapErr * 1000).toFixed(4)} ms`);
+  check(`${name}: sector times exact`, secErr < 1e-6 && s3.length >= 1, `S1 ${exp[0].toFixed(3)} S2 ${exp[1].toFixed(3)} S3 ${exp[2].toFixed(3)}, max error ${(secErr * 1000).toFixed(4)} ms`);
+}
+
+// 2. ratings: lap A fast S1 (purple everywhere: the first lap), lap B faster overall with a slower S1
+// (S1 yellow, S2 / S3 purple; B is the new best lap and reference), lap C with an S1 between A's
+// and B's (green: faster than the reference lap there, not the best ever) and slow elsewhere
+store.clear();
+const A = lapProfile(60, 38, 45), B = lapProfile(54, 44, 52), C = lapProfile(57, 36, 40);
+{
+  const { tm, splits } = drive([A, B, C], fps(60));
+  const cls = (lap) => splits.slice(lap * 3, lap * 3 + 3).map((s) => s.cls).join('');
+  check('first lap: every sector purple', cls(0) === 'ppp', cls(0));
+  check('faster lap with a slower S1: yellow, purple, purple', cls(1) === 'ypp', cls(1));
+  check('S1 between the best and the reference lap: green; slower after: yellow', cls(2) === 'gyy', cls(2));
+  const bestS = [timeOver(A, 0, b1), timeOver(B, b1, b2), timeOver(B, b2, L)];
+  const ideal = tm.ideal();
+  check('ideal lap = best S1 (lap A) + best S2, S3 (lap B)', Math.abs(ideal - (bestS[0] + bestS[1] + bestS[2])) < 1e-6, `${ideal.toFixed(3)} s vs best lap ${tm.best.toFixed(3)} s`);
+  check('best sectors stored', JSON.stringify(JSON.parse(store.get('monacoTT.sectors.v1')).map((x) => +x.toFixed(6))) === JSON.stringify(bestS.map((x) => +x.toFixed(6))));
+  const dB = splits[5].d, expD = timeOver(B, 0, L) - timeOver(A, 0, L);
+  check('split at the line: the lap gap to the reference lap', Math.abs(dB - expD) < 1e-6, `${dB.toFixed(3)} s`);
+  // a new Timing (the next session) reads the best sectors back
+  const tm2 = new Timing(T);
+  check('best sectors read back in the next session', tm2.ideal() != null && Math.abs(tm2.ideal() - ideal) < 1e-6);
+  tm2.clearBest();
+  check('clearing the best lap clears the sectors', tm2.ideal() === null);
+}
+
+// 3. an invalid lap: its sectors after the cut are rated x and none of them is stored
+store.clear();
+{
+  const fast = lapProfile(70, 60, 60);
+  const { tm, splits } = drive([A, fast], fps(60), { cut: 1 });
+  const cls1 = splits.slice(3, 6).map((s) => s.cls).join('');
+  check('invalid lap: sectors after the cut rated x', cls1 === 'ppx', cls1);
+  check('invalid lap: its sectors are not stored', Math.abs(tm.bestSec[0] - timeOver(A, 0, b1)) < 1e-6 && Math.abs(tm.ideal() - timeOver(A, 0, L)) < 1e-6);
+}
+
+console.log(fails ? `${fails} FAILED` : 'ALL PASS');
+process.exit(fails ? 1 : 0);
