@@ -1,5 +1,43 @@
 # Testing report
 
+## 2026 polish: problems found and fixed, live delta to the best lap (v1.8.0)
+
+Same environment as below (Chromium emulating iPhones, software WebGL; **no phone, no GPU**).
+The game was audited the way a player meets it - menus and the cinematic shots, five laps in a
+row, every camera round the lap, Settings and the HUD on three phone sizes in both languages -
+and its failure paths were forced on purpose (an exception inside a frame, a lost WebGL context,
+a failed load). New one-off probes for each are listed with their results.
+
+| Problem found | How it showed | Fix | Check after the fix |
+|---|---|---|---|
+| **One exception stopped the game for good** | an error anywhere in a frame (simulation, audio, HUD) ended the animation loop: the picture froze with no message (found when a probe set an invalid menu shot) | the next frame is requested before the frame's work; one bad frame passes (logged), a fault that persists for 30 frames is shown on screen while the loop keeps running | error injected into one frame: the simulation carries on, no banner; a persistent fault: banner shown, loop still running (40 frames later), Pause still works, 0 uncaught errors |
+| **Building shadows vanished after a lost WebGL context** (iOS can drop it in the background) | three.js re-uploads textures and geometry by itself, but what was *rendered* once on the GPU stayed empty: the static sun-shadow map (every building's shadow), the prefiltered sky; and the shaders recompiled while driving. Forced loss + restore: 29 % of the pixels changed, 76 programs after the restore | driving pauses on the loss; on the restore the sun shadow is re-baked, the sky and tunnel reflections re-filtered, the reflection cube and the mirrors re-primed and the shader warm-up runs again, under the pause screen | after loss + restore the image matches the one before (mean difference 0.28 / 255, 99th percentile 3, 0.15 % of pixels > 8), 91 programs as at load, game paused on the loss |
+| **Settings did not fit a landscape phone** | the panel scrolled: 402 of its 631 px visible on an iPhone 15 | two columns (sliders \| choices) on landscape phones; on the iPhone SE each label sits above its control | whole panel visible, no clipped text: Pro Max 932 × 430 (338 / 338 px), iPhone 15 852 × 393 (338 / 338), SE 667 × 375 (343 / 343) |
+| **HUD messages covered the timing tower** on small phones (Turkish, iPhone SE: "Tur geçersiz — viraj kesildi." over the lap time) | messages were centred on the screen | messages sit in the band between the timing tower and the buttons; on narrow screens they use a smaller size and wrap | 12 messages × 2 languages × 3 phones: none overlaps the tower, the buttons or the camera label (widest 532 px of 932) |
+| Clearing the best lap kept its delta reference | - | cleared together | - |
+
+**Live delta to the best lap** (new): every lap records the time it reaches 335 points evenly
+spaced round the lap (~10 m apart, the last one on the line, interpolated within the frame); the
+best lap's record is saved with it (2.3 KB) and the HUD shows the gap at the car's position,
+green ahead (−) or red behind (+), from the second timed lap (or the first, once a best lap with
+a record exists; the last completed lap stands in for a best lap saved by an older version).
+Checked with the test driver over three laps and after a reload: no delta on lap 1 (no
+reference), **−1.022 s** shown just before the line on lap 2 against an actual **−1.017 s**;
+after the reload **+0.980 s** at the line against **+0.983 s**; no errors.
+
+**Five laps in a row** by the test driver without rendering: 86.25 → 85.20 / 85.18 / 85.21 s, the
+right personal-best messages, no damage, no errors, JS heap steady (222 → 203 MB, peak 242 MB).
+**Menu and cameras**: the three cinematic shots and the chase camera at the hairpin, La Rascasse,
+Portier, Mirabeau, Sainte Dévote, Anthony Noghes and in the tunnel: nothing clips.
+
+**Regression** (this build): acceptance checks **43 / 43**; language and touch **74 / 74**; lap
+check at racing speed **12 / 12** (both mirrors live); materials all distinguishable; tunnel
+exposure 2.38 inside, entry 1.83 s, exit settled 1.18 s; decal shimmer passes in sun, shade and
+the tunnel; circuit inspection passes on High, Medium and Low; braking / traction **9 / 9** and
+the straight line pass; hitch test (Drive tap, Portier → through the tunnel, Restart, menu, Drive
+again): **0 shader programs compiled** after loading, worst frame 28 ms at the Drive tap, 9.2 ms
+at the tunnel entry.
+
 ## 2026 performance pass: the tunnel freeze, the Drive freeze, frame pacing
 
 Same environment as below (Chromium emulating an iPhone, software WebGL; **no phone, no GPU**:
