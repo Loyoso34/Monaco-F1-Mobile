@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { buildCorridor, footprintClear, terrainLimit, clearBarAt } from './corridor.js';
 import { makeFacadeAtlas, CityBuilder, ROW, vRow, ATLAS_BAYS, addFacadeRecess, addFacadeDetail, DETAIL_LAYER } from './city.js';
 import { buildStreetLife } from './streetlife.js';
-import { receiveSunShadow, bakeSunShadow, SUN_SHADOW_LAYER } from './sunshadow.js';
+import { receiveSunShadow, bakeSunShadow, rebakeSunShadow, SUN_SHADOW_LAYER } from './sunshadow.js';
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 const R = rng(20240526);
@@ -1165,16 +1165,19 @@ export function buildScenery(T, { quality = 'high', renderer = null, corridor = 
   const CASTERS = new Set(['buildings', 'buildingsDetail', 'fairmont', 'props', 'terrain', 'pine', 'cypress', 'broadleaf', 'treeTrunk', 'palmTrunk', 'palmKnob']);
   root.traverse((o) => { if (o.isMesh && CASTERS.has(o.name)) o.layers.enable(SUN_SHADOW_LAYER); });
   // bake it once the whole static scene is in place (main.js), round the circuit and the hills
+  let sunBaked = null;
   const bakeShadow = (renderer, scene) => {
     if (!staticShadow) return null;
     const box = new THREE.Box3();
     for (let k = 0; k < T.N; k += 4) box.expandByPoint(new THREE.Vector3(T.px[k], T.py[k], T.pz[k]));
     box.min.x -= 170; box.min.z -= 170; box.max.x += 170; box.max.z += 170; box.min.y = -8; box.max.y += 110;
-    return bakeSunShadow(renderer, scene, sunDir, box, hi ? 3072 : 2048);
+    sunBaked = bakeSunShadow(renderer, scene, sunDir, box, hi ? 3072 : 2048);
+    return sunBaked;
   };
+  const rebakeShadow = (renderer, scene) => rebakeSunShadow(renderer, scene, sunBaked);
 
   return {
-    bakeShadow,
+    bakeShadow, rebakeShadow,
     root, sky, water, sunDir, nBuildings, terrainH, groundAt, groundMax: Math.max(...TG.h), waterNormal, rej, corridor: C, terrainLimit: TL, terrainStep: TERRAIN_STEP,
     footprints: occupied, buildings: BLD.concat(BLD_LANDMARK), streetLife: life, shadeExtra: SHADE_EXTRA, gardens: gardenInfo,
   };

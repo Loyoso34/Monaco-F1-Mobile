@@ -127,6 +127,34 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .seg { display: flex; gap: 6px; grid-column: 2 / 4; }
 .seg button { flex: 1; padding: 9px 4px 7px; border-radius: 3px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); font-family: var(--f-disp); font-size: 16px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #cfd3da; }
 .seg button.on { background: var(--red); border-color: rgba(255,255,255,0.25); color: #fff; }
+.setCols { display: grid; grid-template-columns: 1fr; }
+.setBtns { margin-top: 14px; }
+/* landscape phones: sliders | choices side by side, so the whole panel fits without scrolling */
+@media (orientation: landscape) and (min-width: 740px) and (max-height: 560px) {
+  #settings .card { width: min(900px, calc(100vw - 2 * (var(--edge) + 12px))); padding: 14px 20px 16px; }
+  #settings .card h2 { font-size: 26px; margin-bottom: 6px; }
+  .setCols { grid-template-columns: 1fr 1fr; column-gap: 24px; }
+  #settings .row { grid-template-columns: 112px 1fr 38px; gap: 8px; padding: 6px 0; font-size: 11px; letter-spacing: 0.1em; }
+  #settings .row input[type=range] { height: 30px; }
+  #settings .seg button { font-size: 13px; padding: 8px 2px 6px; letter-spacing: 0.05em; }
+  #settings .seg .langBtn.segLang { font-size: 13px; padding: 6px 4px 5px; }
+  #settings .setBtns { margin-top: 10px; }
+  #settings .btn { padding: 11px 12px 9px; font-size: 17px; }
+}
+/* small landscape phones (iPhone SE): two columns too, each label above its control */
+@media (orientation: landscape) and (max-width: 739px) and (max-height: 560px) {
+  #settings .card { width: calc(100vw - 2 * (var(--edge) + 6px)); padding: 10px 16px 12px; }
+  #settings .card h2 { font-size: 22px; margin-bottom: 2px; }
+  .setCols { grid-template-columns: 1fr 1fr; column-gap: 18px; }
+  #settings .row { grid-template-columns: 1fr 34px; gap: 0 6px; padding: 4px 0 5px; font-size: 10px; letter-spacing: 0.1em; }
+  #settings .row > span { grid-column: 1 / -1; }
+  #settings .row input[type=range] { height: 26px; }
+  #settings .seg { grid-column: 1 / -1; }
+  #settings .seg button { font-size: 12px; padding: 6px 2px 5px; letter-spacing: 0.04em; }
+  #settings .seg .langBtn.segLang { font-size: 12px; padding: 5px 4px 4px; }
+  #settings .setBtns { margin-top: 8px; }
+  #settings .btn { padding: 9px 10px 8px; font-size: 15px; }
+}
 #crashMsg { color: #ffc9cf; }
 
 /* ---------- HUD: timing tower (top-left), speed / gear / revs, icons (top-right) ---------- */
@@ -143,12 +171,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #times .line::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); background: var(--glass); border-radius: 2px; }
 #times .lbl { display: inline-block; width: 40px; font-family: var(--f-ui); color: var(--muted); font-size: 9.5px; font-weight: 800; letter-spacing: 0.14em; }
 #times .best #tBest { color: #d9b8ff; }
+/* live delta to the best lap, beside the running time: green = ahead, red = behind */
+#times .delta { position: absolute; left: calc(100% + 6px); top: 25px; z-index: 0; display: none; padding: 4px 12px 2px 10px; font-family: var(--f-num); font-size: 18px; font-weight: 700; line-height: 1.15; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#times .delta::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); border-radius: 2px; }
+#times .delta.ahead, #times .delta.behind { display: block; }
+#times .delta.ahead::before { background: rgba(22, 150, 76, 0.88); }
+#times .delta.behind::before { background: rgba(196, 26, 46, 0.88); }
 #hudBtns { display: flex; gap: 10px; pointer-events: auto; }
 .hbtn { width: 44px; height: 44px; border-radius: 4px; background: var(--glass); border: 1px solid rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center; }
 .hbtn svg { width: 20px; height: 20px; fill: #fff; opacity: 0.9; }
 #camLabel { position: absolute; top: calc(var(--sa-t) + 60px); right: calc(var(--sa-r) + var(--edge)); font-family: var(--f-disp); font-size: 15px; font-weight: 700; letter-spacing: 0.12em; color: #fff; padding: 3px 12px 1px; opacity: 0; transition: opacity 0.4s; z-index: 0; }
 #camLabel::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); background: var(--glass2); border-right: 3px solid var(--yellow); }
-#msg { position: absolute; top: calc(var(--sa-t) + 62px); left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+/* messages sit in the band between the timing tower and the buttons (centred in it), never over the tower */
+#msg { position: absolute; top: calc(var(--sa-t) + 62px); left: calc(var(--sa-l) + var(--edge) + 160px); right: calc(var(--sa-r) + var(--edge) + 104px); text-align: center; pointer-events: none; }
+@media (max-width: 760px) { #msg .m { font-size: 16px !important; padding: 5px 14px 3px !important; white-space: normal; max-width: 100%; line-height: 1.15; } }
 #hud.cockpitView #msg { top: calc(var(--sa-t) + 64px); }
 #msg .m { position: relative; display: inline-block; padding: 6px 20px 4px; font-family: var(--f-disp); font-weight: 700; font-size: 21px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 6px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; z-index: 0; }
 #msg .m::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); background: var(--glass2); border-left: 4px solid #fff; border-radius: 2px; }
@@ -251,6 +287,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       <div id="times">
         <div class="lapno" id="lapNo" data-i18n="hud.outLap">OUT LAP</div>
         <div class="cur" id="tCur">–:––.–––</div>
+        <div class="delta" id="tDelta"></div>
         <div class="line"><span class="lbl" data-i18n="hud.last">LAST</span><span id="tLast">–:––.–––</span></div>
         <div class="line best"><span class="lbl" data-i18n="hud.best">BEST</span><span id="tBest">–:––.–––</span></div>
       </div>
@@ -316,16 +353,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   <div id="settings" class="panel">
     <div class="card">
       <h2 data-i18n="set.title">Settings</h2>
+      <div class="setCols"><div class="setCol">
       <div class="row"><span data-i18n="set.steer">Steering sensitivity</span><input type="range" id="sSteer" min="0.5" max="1.8" step="0.05"><output id="oSteer"></output></div>
       <div class="row"><span data-i18n="set.master">Master volume</span><input type="range" id="sVol" min="0" max="1" step="0.05"><output id="oVol"></output></div>
       <div class="row"><span data-i18n="set.engine">Engine volume</span><input type="range" id="sEng" min="0" max="1" step="0.05"><output id="oEng"></output></div>
       <div class="row"><span data-i18n="set.fx">Effects volume</span><input type="range" id="sFx" min="0" max="1" step="0.05"><output id="oFx"></output></div>
+      </div><div class="setCol">
       <div class="row"><span data-i18n="set.camera">Camera</span><div class="seg" id="segCam"><button data-v="cockpit" data-i18n="set.cockpit">Cockpit</button><button data-v="tcam" data-i18n="set.tcam">T-Cam</button><button data-v="chase" data-i18n="set.chase">Chase</button></div></div>
       <div class="row"><span data-i18n="set.gfx">Graphics</span><div class="seg" id="segGfx"><button data-v="auto" data-i18n="set.auto">Auto</button><button data-v="high" data-i18n="set.high">High</button><button data-v="medium" data-i18n="set.medium">Medium</button><button data-v="low" data-i18n="set.low">Low</button></div></div>
       <div class="row"><span data-i18n="set.assists">Driving assists</span><div class="seg" id="segAssist"><button data-v="standard" data-i18n="set.standard">Standard</button><button data-v="off" data-i18n="set.off">Off</button></div></div>
       <div class="row"><span data-i18n="set.fps">Show FPS</span><div class="seg" id="segFps"><button data-v="0" data-i18n="set.off">Off</button><button data-v="1" data-i18n="set.on">On</button></div></div>
       <div class="row"><span data-i18n="set.lang">Language</span><div class="seg" id="segLang"><button class="langBtn segLang" data-lang="tr" lang="tr"><svg class="flag" viewBox="0 0 1200 800" aria-hidden="true"><rect width="1200" height="800" fill="#E30A17"/><circle cx="425" cy="400" r="200" fill="#fff"/><circle cx="475" cy="400" r="160" fill="#E30A17"/><polygon fill="#fff" points="483.3,400.0 552.4,377.5 552.4,304.9 595.1,363.7 664.2,341.2 621.5,400.0 664.2,458.8 595.1,436.3 552.4,495.1 552.4,422.5"/></svg><span>Türkçe</span></button><button class="langBtn segLang" data-lang="en" lang="en"><svg class="flag" viewBox="0 0 60 30" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><clipPath id="ukS2"><path d="M0,0v30h60V0z"/></clipPath><clipPath id="ukT2"><path d="M30,15h30v15zv15H0zH0V0zV0h30z"/></clipPath><g clip-path="url(#ukS2)"><path d="M0,0v30h60V0z" fill="#012169"/><path d="M0,0 60,30M60,0 0,30" stroke="#fff" stroke-width="6"/><path d="M0,0 60,30M60,0 0,30" clip-path="url(#ukT2)" stroke="#C8102E" stroke-width="4"/><path d="M30,0v30M0,15h60" stroke="#fff" stroke-width="10"/><path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/></g></svg><span>English</span></button></div></div>
-      <div class="btnRow" style="margin-top:14px">
+      </div></div>
+      <div class="btnRow setBtns">
         <button class="btn" id="btnClearBest" data-i18n="set.clear">Clear best lap</button>
         <button class="btn primary" id="btnSettingsBack" data-i18n="set.done">Done</button>
       </div>

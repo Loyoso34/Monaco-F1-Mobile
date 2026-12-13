@@ -74,6 +74,26 @@ export function receiveSunShadow(material) {
 
 // render the casters (objects on SUN_SHADOW_LAYER) once from the sun into a depth map fitted to
 // the given world-space box
+function renderDepth(renderer, scene, rt, cam) {
+  const prevTarget = renderer.getRenderTarget(), prevAuto = renderer.shadowMap.autoUpdate, prevOverride = scene.overrideMaterial;
+  const prevBg = scene.background, prevFog = scene.fog;
+  renderer.shadowMap.autoUpdate = false;
+  scene.overrideMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+  scene.background = null; scene.fog = null;
+  renderer.setRenderTarget(rt);
+  renderer.clear();
+  renderer.render(scene, cam);
+  renderer.setRenderTarget(prevTarget);
+  scene.overrideMaterial = prevOverride; scene.background = prevBg; scene.fog = prevFog;
+  renderer.shadowMap.autoUpdate = prevAuto;
+}
+
+// render the baked map again into its own target (after a lost and restored WebGL context the
+// target is empty: every building's shadow would be gone)
+export function rebakeSunShadow(renderer, scene, baked) {
+  if (baked) renderDepth(renderer, scene, baked.rt, baked.camera);
+}
+
 export function bakeSunShadow(renderer, scene, sunDir, box, size = 3072) {
   const sd = sunDir.clone().normalize();
   const center = box.getCenter(new THREE.Vector3());
@@ -97,17 +117,7 @@ export function bakeSunShadow(renderer, scene, sunDir, box, size = 3072) {
   // sampled as a shadow sampler: the GPU compares and filters (hardware PCF)
   rt.depthTexture.compareFunction = THREE.LessEqualCompare;
   rt.depthTexture.minFilter = rt.depthTexture.magFilter = THREE.LinearFilter;
-  const prevTarget = renderer.getRenderTarget(), prevAuto = renderer.shadowMap.autoUpdate, prevOverride = scene.overrideMaterial;
-  const prevBg = scene.background, prevFog = scene.fog;
-  renderer.shadowMap.autoUpdate = false;
-  scene.overrideMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
-  scene.background = null; scene.fog = null;
-  renderer.setRenderTarget(rt);
-  renderer.clear();
-  renderer.render(scene, cam);
-  renderer.setRenderTarget(prevTarget);
-  scene.overrideMaterial = prevOverride; scene.background = prevBg; scene.fog = prevFog;
-  renderer.shadowMap.autoUpdate = prevAuto;
+  renderDepth(renderer, scene, rt, cam);
   U.map.value = rt.depthTexture;
   U.matrix.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   U.texel.value = 1 / size;

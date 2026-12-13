@@ -117,6 +117,8 @@ export class SceneEnv {
     this.texture = this.rt.texture;
     this.switches = 0;
   }
+  // after a lost and restored WebGL context the filtered target is empty: filter it again
+  refresh() { this.pm.fromEquirectangular(this.src[this.current], this.rt); }
   // re-filter the target from the other source; returns true when it changed
   set(which) {
     if (which === this.current || !this.src[which]) return false;

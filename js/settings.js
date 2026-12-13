@@ -13,7 +13,8 @@ if (!(settings.ver >= 2)) { settings.camera = 'cockpit'; settings.ver = 2; }
 export function saveSettings() { write(KEY, settings); }
 
 export function loadBest() { const b = read(BEST); return b && typeof b.time === 'number' && b.time > 30 ? b : null; }
-export function saveBest(time) { write(BEST, { time, date: new Date().toISOString() }); }
+// trace: the lap's elapsed time at every 10 m (the live delta's reference), stored to the ms
+export function saveBest(time, trace) { write(BEST, { time, date: new Date().toISOString(), trace: trace ? trace.map((x) => Math.round(x * 1000) / 1000) : undefined }); }
 export function clearBest() { try { localStorage.removeItem(BEST); } catch {} }
 
 export function fmtTime(t) {

@@ -3,12 +3,22 @@
 // Reverse crossings never start or complete a lap. Cutting the Nouvelle Chicane or either
 // Swimming Pool chicane invalidates the lap immediately ("Lap invalid — corner cut."); the
 // player continues and a fresh lap starts at the next valid forward crossing.
+// Live delta: every lap records the time it reaches each 10 m of the lap; the best lap's record
+// (stored with it) is the reference, so at any point the driver sees the time gained or lost
+// against it (the last completed lap stands in until a best lap with a record exists).
 import { loadBest, saveBest } from './settings.js';
+
+const STEP = 10;                                  // ~metres between the points of a lap's time trace
 
 export class Timing {
   constructor(track) {
     this.T = track;
-    this.best = loadBest()?.time ?? null;
+    const b = loadBest();
+    this.best = b?.time ?? null;
+    // points evenly spaced so that the last one falls on the line (the lap time itself)
+    this.nSeg = Math.round(track.L / STEP); this.step = track.L / this.nSeg; this.nPts = this.nSeg + 1;
+    this.bestTrace = b && Array.isArray(b.trace) && b.trace.length === this.nPts ? b.trace : null;
+    this.lastTrace = null;
     this.messages = [];
     this.reset();
   }
@@ -16,6 +26,17 @@ export class Timing {
     this.state = 'out';         // 'out' (not started) | 'running'
     this.lapStart = 0; this.nextCp = 0; this.invalid = false; this.invalidReason = '';
     this.last = null; this.lapNo = 0; this.prevS = null; this.prevSign = 0;
+    this.trace = null; this.traceN = 0; this.prevT = 0;
+  }
+  clearBest() { this.best = null; this.bestTrace = null; }
+
+  // time gained (< 0) or lost (> 0) at this point of the lap against the reference lap
+  delta(s, simTime) {
+    const ref = this.bestTrace || this.lastTrace;
+    if (this.state !== 'running' || !ref) return null;
+    const x = s / this.step, i = Math.floor(x);
+    if (i < 0 || i + 1 >= ref.length || i > this.traceN) return null;
+    return (simTime - this.lapStart) - (ref[i] + (ref[i + 1] - ref[i]) * (x - i));
   }
   // Teleports (reset car) must not register as crossings
   teleport(s) { this.prevS = s; }
@@ -30,6 +51,7 @@ export class Timing {
 
   update(car, simTime) {
     const T = this.T, s = car.s, L = T.L;
+    const pt = this.prevT; this.prevT = simTime;
     if (this.prevS === null) { this.prevS = s; return; }
     const ps = this.prevS;
     this.prevS = s;
@@ -40,9 +62,17 @@ export class Timing {
     const vAlong = car.vx * T.tx[k] + car.vz * T.tz[k];
     const crossedLine = (ps > L - 40 && s < 40 && ds > 0) || (ps < 40 && s > L - 40 && ds < 0);
     const onTrack = Math.abs(car.d) < Math.max(T.sample(T.barL, s), T.sample(T.barR, s)) + 1;
+    let started = false;
     if (crossedLine && onTrack) {
-      if (ds > 0 && vAlong > 0) this._forwardCross(simTime);
+      if (ds > 0 && vAlong > 0) { this._forwardCross(simTime); started = true; }
       else if (ds < 0) this._reverseCross();
+    }
+    // the lap's time trace: when the car passes each 10 m point (interpolated within the frame)
+    if (this.state === 'running' && this.trace && !started && ds > 0) {
+      while (this.traceN < this.nSeg && ps < this.traceN * this.step && s >= this.traceN * this.step) {
+        const f = (this.traceN * this.step - ps) / (s - ps);
+        this.trace[this.traceN++] = pt + (simTime - pt) * f - this.lapStart;
+      }
     }
     // checkpoints (in order)
     if (this.state === 'running') {
@@ -76,8 +106,11 @@ export class Timing {
     if (complete && !this.invalid) {
       const lap = t - this.lapStart;
       this.last = lap;
+      if (this.trace && this.traceN === this.nSeg) this.trace[this.traceN++] = lap;   // the line itself
+      const traced = this.trace && this.traceN >= this.nPts ? this.trace.slice() : null;
+      if (traced) this.lastTrace = traced;
       const pb = this.best === null || lap < this.best;
-      if (pb) { this.best = lap; saveBest(lap); }
+      if (pb) { this.best = lap; if (traced) this.bestTrace = traced; saveBest(lap, traced); }
       this.messages.push({ key: pb ? 'msg.pb' : 'msg.lap', vars: { t: fmt(lap) }, kind: pb ? 'best' : 'good', dur: 4.5, lap });
     } else if (complete && this.invalid) {
       this.messages.push({ key: 'msg.notCounted', kind: 'bad', dur: 2.5 });
@@ -90,6 +123,7 @@ export class Timing {
   }
   _startLap(t) {
     this.state = 'running'; this.lapStart = t; this.nextCp = 0; this.invalid = false; this.invalidReason = ''; this.lapNo++;
+    this.trace = new Array(this.nPts); this.trace[0] = 0; this.traceN = 1;
   }
 }
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(3).padStart(6, '0')}`; }

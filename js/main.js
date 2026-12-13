@@ -384,7 +384,19 @@ function syncCarVisual(app) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The next frame is asked for first: an exception in this one (an edge case anywhere in the
+// simulation, the audio or the HUD) cannot stop the loop - it used to freeze the game for good.
+// One bad frame passes quietly (the console has it); a failure that persists is shown on screen.
 function frame(app) {
+  requestAnimationFrame(() => frame(app));
+  try { tick(app); app.errRun = 0; } catch (e) {
+    app.errRun = (app.errRun || 0) + 1; app.errCount = (app.errCount || 0) + 1;
+    if (app.errCount <= 3) console.error('frame error', e);
+    if (app.errRun === 30) { const el = $('err'); el.style.display = 'block'; el.textContent = t('err.error', { m: e && e.message || e }); }
+  }
+}
+
+function tick(app) {
   const now = performance.now();
   let dt = Math.min(0.05, (now - app.lastFrame) / 1000);
   app.frameDt = dt;
@@ -476,7 +488,26 @@ function frame(app) {
   if (app.rig.mode !== app.__hudCam) { app.__hudCam = app.rig.mode; $('hud').classList.toggle('cockpitView', app.rig.mode === 'cockpit'); }
   app.perf.frame(dtMs, settings.gfx === 'auto' && !DEBUG.quality && !app.benchNoAdapt);
   if (app.bench) benchFrame(app, dtMs);
-  requestAnimationFrame(() => frame(app));
+}
+
+// WebGL context lost and restored (iOS can drop it while the app is in the background, and a GPU
+// reset does too): three.js re-uploads textures and geometry by itself, but what was rendered on
+// the GPU once - the static sun shadow (every building's shadow), the prefiltered sky and tunnel
+// reflections - would stay empty, and every shader would compile again mid-drive. Driving pauses
+// on the loss; on the restore all of it is done again, under the pause screen.
+function watchContext(app) {
+  const c = app.renderer.domElement;
+  c.addEventListener('webglcontextlost', () => { if (app.state === 'driving') pause(app, 'focus'); }, false);
+  c.addEventListener('webglcontextrestored', () => {
+    try {
+      app.sc.rebakeShadow?.(app.renderer, app.scene);
+      app.env.refresh();
+      app.carEnv.primed = false; app.carEnv.face = 0;
+      for (const m of app.mirrors.list) m.valid = false;
+      app.restored = (app.restored || 0) + 1;
+      app.M.warmup.warmUp(app).catch((e) => console.error(e));
+    } catch (e) { console.error('context restore', e); }
+  }, false);
 }
 
 // Fixed 240 Hz sub-steps from an accumulator. The driver's inputs are sampled once per frame;
@@ -639,7 +670,7 @@ function openSettings(app) {
   $('segFps').querySelectorAll('button').forEach(b => b.classList.toggle('on', (settings.showFps ? '1' : '0') === b.dataset.v));
   $('segFps').querySelectorAll('button').forEach(b => onTap(b, () => { settings.showFps = b.dataset.v === '1'; app.fpsShown = settings.showFps; $('fps').style.display = app.fpsShown ? 'block' : 'none'; saveSettings(); $('segFps').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }));
   app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
-  onTap($('btnClearBest'), () => { clearBest(); app.timing.best = null; app.__bestCleared = true; $('btnClearBest').textContent = t('set.cleared'); });
+  onTap($('btnClearBest'), () => { clearBest(); app.timing.clearBest(); app.__bestCleared = true; $('btnClearBest').textContent = t('set.cleared'); });
   onTap($('btnSettingsBack'), () => { panel.classList.remove('on'); app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear'); if (app.state === 'menu') $('menuBest').textContent = menuBestText(app.timing.best); });
   panel.classList.add('on');
 }
@@ -652,6 +683,7 @@ boot().then(() => {
   const app = App;
   window.__app = app;
   bindUI(app);
+  watchContext(app);
   if (app.fpsShown) $('fps').style.display = 'block';
   setProgress(1, 'ld.ready');
   if (DEBUG.shot) { setupShot(app, DEBUG.shot); return; }

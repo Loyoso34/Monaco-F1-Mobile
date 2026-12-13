@@ -7,7 +7,7 @@ import { t } from './i18n.js';
 export class Hud {
   constructor() {
     const $ = (id) => document.getElementById(id);
-    this.el = { cur: $('tCur'), last: $('tLast'), best: $('tBest'), lap: $('lapNo'), gear: $('gear'), speed: $('speed'), revs: $('revs'), m1: $('msg1'), m2: $('msg2'), camLabel: $('camLabel'), fps: $('fps') };
+    this.el = { cur: $('tCur'), delta: $('tDelta'), last: $('tLast'), best: $('tBest'), lap: $('lapNo'), gear: $('gear'), speed: $('speed'), revs: $('revs'), m1: $('msg1'), m2: $('msg2'), camLabel: $('camLabel'), fps: $('fps') };
     for (let i = 0; i < 15; i++) { const d = document.createElement('i'); this.el.revs.appendChild(d); }
     this.revEls = [...this.el.revs.children];
     this.acc = 0; this.queue = []; this.showing = [null, null];
@@ -63,6 +63,12 @@ export class Hud {
     const cur = timing.current(simTime);
     this.set('cur', this.el.cur, timing.state === 'out' ? '0:00.000' : fmtTime(cur));
     this.el.cur.classList.toggle('invalid', timing.invalid);
+    // live delta to the reference lap (js/timing.js): − ahead (green), + behind (red)
+    const dl = timing.delta ? timing.delta(car.s, simTime) : null;
+    const da = dl == null ? 0 : Math.abs(dl);
+    this.set('delta', this.el.delta, dl == null ? '' : `${dl < 0 ? '−' : '+'}${da < 10 ? da.toFixed(3) : da.toFixed(1)}`);
+    const dc = dl == null ? 'delta' : dl < 0 ? 'delta ahead' : 'delta behind';
+    if (this.prev.deltaCls !== dc) { this.prev.deltaCls = dc; this.el.delta.className = dc; }
     this.set('last', this.el.last, fmtTime(timing.last));
     this.set('best', this.el.best, fmtTime(timing.best));
     this.set('lap', this.el.lap, timing.state === 'out' ? t('hud.outLap') : t('hud.lap', { n: timing.lapNo }) + (timing.invalid ? t('hud.invalid') : ''));
