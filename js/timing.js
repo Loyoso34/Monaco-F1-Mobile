@@ -3,9 +3,10 @@
 // Reverse crossings never start or complete a lap. Cutting the Nouvelle Chicane or either
 // Swimming Pool chicane invalidates the lap immediately ("Lap invalid — corner cut."); the
 // player continues and a fresh lap starts at the next valid forward crossing.
-// Live delta: every lap records the time it reaches each ~10 m of the lap; the best lap's record
+// Live delta: every lap records the time it reaches each ~2.5 m of the lap; the best lap's record
 // (stored with it) is the reference, so at any point the driver sees the time gained or lost
-// against it (the last completed lap stands in until a best lap with a record exists).
+// against it (the last completed lap stands in until a best lap with a record exists). The
+// reference lap's exact times at the sector lines are kept with it, so the splits are exact.
 // Ghost: every lap also records the car's pose 20 times a second of lap time; the reference
 // lap's poses are stored with it and replayed as the ghost car (js/ghost.js).
 // Sectors: the lap's three sectors (boundaries in track.sectors). Each one completed is rated
@@ -16,7 +17,8 @@
 // within the frame, so a lap time does not depend on the frame rate.
 import { loadBest, saveBest, loadSectors, saveSectors } from './settings.js';
 
-const STEP = 10;                                  // ~metres between the points of a lap's time trace
+const STEP = 2.5;                                 // ~metres between the points of a lap's time trace
+const STEP_V1 = 10;                               // (the spacing of records saved before v1.9)
 export const GHOST_HZ = 20;                       // ghost poses per second of lap time
 export const GHOST_STRIDE = 6;                    // x, y, z, pitch, yaw, roll (the car's transform)
 const GHOST_MAX_S = 300;                          // a longer lap keeps no ghost
@@ -52,12 +54,16 @@ export class Timing {
     this.best = b?.time ?? null;
     // points evenly spaced so that the last one falls on the line (the lap time itself)
     this.nSeg = Math.round(track.L / STEP); this.step = track.L / this.nSeg; this.nPts = this.nSeg + 1;
-    this.bestTrace = b && Array.isArray(b.trace) && b.trace.length === this.nPts ? b.trace : null;
+    this.bestTrace = b ? this._readTrace(b.trace) : null;
     this.bestGhost = this.bestTrace && b.ghostData && b.ghostData.length >= (b.time - 0.5) * GHOST_HZ * GHOST_STRIDE ? b.ghostData : null;
-    this.lastTrace = null; this.lastGhost = null;
-    this.rec = new GhostRecorder(); this.pose = new Float32Array(GHOST_STRIDE);
     this.secS = track.sectors.slice(0, 2);       // the S1|S2 and S2|S3 lines (m from the line)
-    this.bestSec = loadSectors() || this._sectorsOf(this.bestTrace) || [null, null, null];
+    // the reference lap's times at the two sector lines and the line (recorded exactly)
+    const sp = b && b.splits;
+    this.bestSplits = this.bestTrace && Array.isArray(sp) && sp.length === 3 && sp.every(Number.isFinite) &&
+      sp[0] > 1 && sp[1] > sp[0] + 1 && sp[2] > sp[1] + 1 && Math.abs(sp[2] - b.time) < 0.002 ? sp : null;
+    this.lastTrace = null; this.lastGhost = null; this.lastSplits = null;
+    this.rec = new GhostRecorder(); this.pose = new Float32Array(GHOST_STRIDE);
+    this.bestSec = loadSectors() || secOf(this.bestSplits) || this._sectorsOf(this.bestTrace) || [null, null, null];
     this.messages = [];
     this.reset();
   }
@@ -71,7 +77,21 @@ export class Timing {
     this.secN = 0; this.secT = [null, null, null]; this.secAt = [0, 0]; this.secCls = ['', '', ''];
     this.split = null; this.lapCls = null; this.lapClsAt = 0; this.refSec = null; this.refSplit = null;
   }
-  clearBest() { this.best = null; this.bestTrace = null; this.bestGhost = null; this.bestSec = [null, null, null]; }
+  clearBest() { this.best = null; this.bestTrace = null; this.bestGhost = null; this.bestSplits = null; this.bestSec = [null, null, null]; }
+  // a stored trace at this version's spacing; one saved at the older 10 m spacing is resampled
+  _readTrace(tr) {
+    if (!Array.isArray(tr) || !tr.every(Number.isFinite)) return null;
+    if (tr.length === this.nPts) return tr;
+    const n1 = Math.round(this.T.L / STEP_V1);
+    if (tr.length !== n1 + 1) return null;
+    const h1 = this.T.L / n1, out = new Array(this.nPts);
+    for (let k = 0; k < this.nPts; k++) {
+      const x = Math.min(k * this.step / h1, n1), i = Math.min(Math.floor(x), n1 - 1);
+      out[k] = tr[i] + (tr[i + 1] - tr[i]) * (x - i);
+    }
+    out[this.nPts - 1] = tr[n1];
+    return out;
+  }
   // sum of the best sectors (null until each has one)
   ideal() { return this.bestSec.every((x) => x != null) ? this.bestSec[0] + this.bestSec[1] + this.bestSec[2] : null; }
   // a traced lap's time at the two sector lines and the lap's end, and its three sector times
@@ -80,7 +100,7 @@ export class Timing {
     const at = (sb) => { const x = sb / this.step, i = Math.min(Math.floor(x), trace.length - 2); return trace[i] + (trace[i + 1] - trace[i]) * (x - i); };
     return [at(this.secS[0]), at(this.secS[1]), trace[trace.length - 1]];
   }
-  _sectorsOf(trace) { const a = this._splitsOf(trace); return a && [a[0], a[1] - a[0], a[2] - a[1]]; }
+  _sectorsOf(trace) { return secOf(this._splitsOf(trace)); }
   // the ghost of the lap the delta compares against (null: none recorded)
   refGhost() { return this.bestTrace ? this.bestGhost : this.lastTrace ? this.lastGhost : null; }
 
@@ -186,10 +206,11 @@ export class Timing {
       if (this.trace && this.traceN === this.nSeg) this.trace[this.traceN++] = lap;   // the line itself
       const traced = this.trace && this.traceN >= this.nPts ? this.trace.slice() : null;
       const ghost = traced ? this.rec.take() : null;
-      if (traced) { this.lastTrace = traced; this.lastGhost = ghost; }
+      const splits = traced && this.secN === 2 ? [this.secAt[0], this.secAt[1], lap] : null;
+      if (traced) { this.lastTrace = traced; this.lastGhost = ghost; this.lastSplits = splits; }
       const pb = this.best === null || lap < this.best;
       // (a best lap without a full trace has no record: the last traced lap stands in as the reference)
-      if (pb) { this.best = lap; this.bestTrace = traced; this.bestGhost = ghost; saveBest(lap, traced, ghost); }
+      if (pb) { this.best = lap; this.bestTrace = traced; this.bestGhost = ghost; this.bestSplits = splits; saveBest(lap, traced, ghost, splits); }
       this.messages.push({ key: pb ? 'msg.pb' : 'msg.lap', vars: { t: fmt(lap) }, kind: pb ? 'best' : 'good', dur: 4.5, lap });
     } else if (complete && this.invalid) {
       this.messages.push({ key: 'msg.notCounted', kind: 'bad', dur: 2.5 });
@@ -204,10 +225,11 @@ export class Timing {
     this.state = 'running'; this.lapStart = t; this.nextCp = 0; this.invalid = false; this.invalidReason = ''; this.lapNo++;
     this.trace = new Array(this.nPts); this.trace[0] = 0; this.traceN = 1;
     this.rec.start(this.pose, (this.now ?? t) - t);
-    // this lap's sectors, rated against the reference lap's (the one the delta compares against)
-    const ref = this.bestTrace || this.lastTrace;
+    // this lap's sectors, rated against the reference lap's (the one the delta compares against):
+    // its exact times at the sector lines, or (a record from before v1.9) read off its trace
+    const [ref, refSp] = this.bestTrace ? [this.bestTrace, this.bestSplits] : [this.lastTrace, this.lastSplits];
     this.secN = 0; this.secT = [null, null, null]; this.secCls = ['', '', ''];
-    this.refSplit = this._splitsOf(ref); this.refSec = this._sectorsOf(ref);
+    this.refSplit = refSp || this._splitsOf(ref); this.refSec = secOf(this.refSplit);
   }
   // a sector completed: its time t and the lap's time at its end
   _sector(i, t, split) {
@@ -217,4 +239,6 @@ export class Timing {
     this.split = { i, t, cls, d: this.refSplit ? split - this.refSplit[i] : null, at: this.now };
   }
 }
+// the three sector times from the times at the two sector lines and the line
+function secOf(a) { return a ? [a[0], a[1] - a[0], a[2] - a[1]] : null; }
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(3).padStart(6, '0')}`; }

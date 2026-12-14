@@ -126,5 +126,46 @@ store.clear();
   check('invalid lap: its sectors are not stored', Math.abs(tm.bestSec[0] - timeOver(A, 0, b1)) < 1e-6 && Math.abs(tm.ideal() - timeOver(A, 0, L)) < 1e-6);
 }
 
+// 4. the splits are exact where the speed changes just before a sector line (a slow corner): the
+// reference lap's own times at the lines are kept with it, not read off its time trace
+{
+  const slow = (v1, vs, v2, v3) => [[0, VL], [60, v1], [b1 - 1.5, vs], [b1 + 40, v2], [b2 - 1.5, vs], [b2 + 60, v3], [L - 60, VL]];
+  const P = slow(55, 12, 40, 48), Q = slow(58, 13, 41, 47);
+  const expD = [timeOver(Q, 0, b1) - timeOver(P, 0, b1), timeOver(Q, 0, b2) - timeOver(P, 0, b2)];
+  for (const [name, fr] of rates) {
+    store.clear(); seed = 7;
+    const { splits } = drive([P, Q], fr);
+    const got = [splits[3].d, splits[4].d];
+    const err = Math.max(Math.abs(got[0] - expD[0]), Math.abs(got[1] - expD[1]));
+    check(`${name}: splits at the sector lines exact in a slow corner`, err < 1e-6, `S1 ${got[0].toFixed(4)} S2 ${got[1].toFixed(4)} s, max error ${(err * 1000).toFixed(4)} ms`);
+  }
+  // the best lap's splits are saved with it and read back in the next session
+  const tm2 = new Timing(T), expS = [timeOver(Q, 0, b1), timeOver(Q, 0, b2), timeOver(Q, 0, L)];
+  check('the best lap\'s splits are stored with it and read back', tm2.bestSplits && expS.every((x, i) => Math.abs(tm2.bestSplits[i] - x) < 1e-6), tm2.bestSplits && tm2.bestSplits.map((x) => x.toFixed(3)).join(' / '));
+  check('the live delta trace has a point every ~2.5 m', tm2.bestTrace.length === tm2.nPts && Math.abs(tm2.step - 2.5) < 0.01, `${tm2.nPts} points, ${tm2.step.toFixed(3)} m apart`);
+}
+
+// 5. a best lap saved by an older version (a 10 m trace, no splits) is still the reference: its
+// trace is resampled; the splits and the best sectors are read off it
+store.clear();
+{
+  const P = lapProfile(55, 40, 48), n1 = Math.round(L / 10), h1 = L / n1;
+  const tr = []; for (let k = 0; k <= n1; k++) tr.push(Math.round(timeOver(P, 0, k * h1) * 1000) / 1000);
+  store.set('monacoTT.best.v1', JSON.stringify({ time: timeOver(P, 0, L), date: '2026-01-01T00:00:00Z', trace: tr }));
+  const tm = new Timing(T);
+  // (resampling loses nothing: the new points lie on the old trace's own interpolation)
+  let err = 0, errTrue = 0;
+  for (let k = 0; k < tm.nPts; k++) {
+    const x = Math.min(k * tm.step / h1, n1), i = Math.min(Math.floor(x), n1 - 1);
+    err = Math.max(err, Math.abs(tm.bestTrace[k] - (tr[i] + (tr[i + 1] - tr[i]) * (x - i))));
+    errTrue = Math.max(errTrue, Math.abs(tm.bestTrace[k] - timeOver(P, 0, k * tm.step)));
+  }
+  check('an older best lap (10 m trace) is read and resampled', tm.bestTrace && tm.bestTrace.length === tm.nPts && err < 1e-9, `${tm.bestTrace?.length} points; off the old trace by ${(err * 1000).toFixed(4)} ms; the old 10 m trace itself off the true times by up to ${(errTrue * 1000).toFixed(1)} ms`);
+  const ex = [timeOver(P, 0, b1), timeOver(P, b1, b2), timeOver(P, b2, L)];
+  check('its best sectors are read off the trace', tm.bestSec.every((x, i) => Math.abs(x - ex[i]) < 0.01), tm.bestSec.map((x) => x.toFixed(3)).join(' / '));
+  const { splits } = drive([P, P], fps(60));
+  check('the next lap is compared with it', splits.length >= 3 && splits[0].d != null && Math.abs(splits[0].d) < 0.01, `S1 split ${splits[0].d?.toFixed(4)} s (the same driving)`);
+}
+
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

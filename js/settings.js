@@ -12,9 +12,10 @@ export const settings = Object.assign({}, DEFAULTS, read(KEY) || {});
 if (!(settings.ver >= 2)) { settings.camera = 'cockpit'; settings.ver = 2; }
 export function saveSettings() { write(KEY, settings); }
 
-// trace: the lap's elapsed time at points ~10 m apart (the live delta's reference), to the ms;
-// ghost: the car's pose 20 times a second (js/timing.js), as base64 of its float32 values
-// (~40 KB for a lap); if the storage is full the best lap is kept without its ghost
+// trace: the lap's elapsed time at points ~2.5 m apart (the live delta's reference), to the ms;
+// splits: its exact times at the two sector lines and the line; ghost: the car's pose 20 times a
+// second (js/timing.js), as base64 of its float32 values (~55 KB for a lap); if the storage is
+// full the best lap is kept without its ghost
 export function loadBest() {
   const b = read(BEST);
   if (!(b && typeof b.time === 'number' && b.time > 30)) return null;
@@ -28,8 +29,8 @@ export function loadBest() {
   } catch {}
   return b;
 }
-export function saveBest(time, trace, ghost) {
-  const rec = { time, date: new Date().toISOString(), trace: trace ? trace.map((x) => Math.round(x * 1000) / 1000) : undefined };
+export function saveBest(time, trace, ghost, splits) {
+  const rec = { time, date: new Date().toISOString(), trace: trace ? trace.map((x) => Math.round(x * 1000) / 1000) : undefined, splits: splits || undefined };
   if (ghost) {
     const u = new Uint8Array(ghost.buffer, ghost.byteOffset, ghost.byteLength);
     let bin = '';
