@@ -1,5 +1,84 @@
 # Testing report
 
+## 2026 polish 3: track map, On-screen settings, Settings on every phone (v1.10.0)
+
+Same environment (Chromium emulating phones and tablets, software WebGL; **no phone, no GPU**).
+
+**Track map** (new, top right under the camera and pause buttons, on by default). The circuit is
+drawn as on TV (turned 42°), with the start / finish line in red and the two sector lines.
+Markers show the car (yellow) and the ghost (blue).
+
+* Drawing: one SVG path, drawn once, simplified to within 0.8 m of the centre line and closed at
+  the line.
+* Markers: composited layers moved with a transform only (no layout, no repaint), written only
+  when a marker moves by a quarter of a pixel.
+* Accuracy (`tools/map-test.mjs`, new): the car was placed every 97 m round the lap and its marker
+  compared with the drawn road at that point, through the SVG's own screen transform. Worst error
+  0.16 px over 35 points.
+* Ghost marker: none without a reference lap; on the next lap once the test driver has lapped.
+* The setting is kept across a reload. With the map off, the messages move back to the right.
+* Placement: clear of the mirrors in the cockpit. The gap to the right mirror is 52 px on the
+  16 Pro Max, 47 px on the Pro Max, 31 px on the iPhone 15 and 23 px on the SE. The messages keep
+  to its left, 10 px clear.
+
+**Settings → On screen** (new): the ghost car, the racing line, the track map and the FPS counter
+in one row of chips (lit = on). It replaces the separate rows, and each chip toggles on the first
+tap without touching the others (English and Turkish). **Clear best lap** now asks for a second
+tap within 3 s ("Tap again to clear"). A single tap disarms after 3 s with the record kept. The
+label stays on one line in both states and both languages, on every phone below.
+
+**Settings fit every landscape phone and the iPad, with no scrolling, in both languages.** v1.9
+still scrolled on the shortest wide screens. Two layouts for short landscape screens (740 px and
+wider by 380 px or less tall; narrower by 340 px or less) close the gap.
+
+| Screen | v1.9 | v1.10 (visible / total, px) |
+|---|---|---|
+| 16 Pro Max, Pro Max, iPhone 15 Pro, iPhone 11 | fit | 356 / 356 |
+| iPhone X / 11 Pro (812 × 375) | scrolled by 9 px | 292 / 292 |
+| iPhone 12 mini (780 × 360) | scrolled by 24 px; Graphics row 5 px (EN) / 15 px (TR) past its column | 292 / 292; every segmented row inside its column |
+| iPhone SE (667 × 375) | fit | 342 / 342 |
+| first iPhone SE (568 × 320) | scrolled by 50 px | 282 / 282 |
+| iPad (1180 × 820) | fit | 604 / 604 |
+
+**Camera label**: the camera's name now flashes in the button row, beside the camera button (the
+track map took its old place). In the cockpit on the SE it stays 17 px clear of the speed panel.
+
+**Tablets and wide phones** (screenshots of the menu, the HUD in all three views and the pause
+screen): iPad 1180 × 820, iPad mini 1133 × 744, Galaxy 740 × 360, Fold 882 × 344. No HUD item
+overlaps another, and the panels are centred.
+
+**Interface random walk** (400 actions, a new seed):
+
+| State | Visits |
+|---|---|
+| Driving | 187 |
+| Paused | 113 |
+| Menu | 46 |
+| Settings over the menu | 22 |
+| Settings over the pause screen | 18 |
+| Crashed | 14 |
+
+No errors, never stuck, still driving at the end.
+
+**Regression** (this build):
+
+| Check | Result |
+|---|---|
+| Acceptance checks | 48 / 48 |
+| Language and touch | 98 / 98 (new: the On-screen chips, Clear best lap's confirmation, the map clear of the HUD) |
+| Track map | 9 / 9 (new) |
+| Keyboard | 15 / 15 |
+| Timing | 33 / 33 |
+| Offline | 7 / 7 (the new module cached) |
+| Braking / traction | 9 / 9 |
+| Straight line | passes |
+| Lap check at racing speed | 12 / 12 (both mirrors live) |
+| Materials | all distinguishable |
+| Tunnel exposure | 2.40 inside; exit settles to 1.01 |
+| Decal shimmer | passes in sun, shade and the tunnel |
+| Circuit inspection | passes on High, Medium and Low |
+| Hitch test (Drive tap, Portier → through the tunnel, Restart, menu, Drive again) | **0 shader programs compiled** after loading (94 programs, as before); worst frame 14.3 ms on the Drive tap, 13 ms through the tunnel |
+
 ## 2026 polish 2: exact lap times, offline play, sectors, ghost car, racing line (v1.9.0)
 
 Same environment as below (Chromium emulating iPhones, software WebGL; **no phone, no GPU**).

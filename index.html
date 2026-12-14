@@ -119,6 +119,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .btn { padding: 14px 14px 12px; border-radius: 3px; font-family: var(--f-disp); font-size: 19px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); text-align: center; }
 .btn.primary { background: linear-gradient(90deg, var(--red), var(--red2)); border-color: rgba(255,255,255,0.2); }
 .btn.full { grid-column: 1 / -1; }
+.btn.confirm { border-color: #ff8a98; color: #ffc9cf; background: rgba(225,11,42,0.22); }
 .btn:active, .btn.pressed { transform: scale(0.97); filter: brightness(1.25); }
 .seg button.pressed { filter: brightness(1.35); transform: scale(0.97); }
 .hbtn.pressed { transform: scale(0.9); filter: brightness(1.4); }
@@ -127,6 +128,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .row input[type=range] { width: 100%; height: 34px; accent-color: var(--red); touch-action: pan-x; }
 .seg { display: flex; gap: 6px; grid-column: 2 / 4; }
 .seg button { flex: 1; padding: 9px 4px 7px; border-radius: 3px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); font-family: var(--f-disp); font-size: 16px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #cfd3da; }
+.seg.chips { flex-wrap: wrap; }
 .seg button.on { background: var(--red); border-color: rgba(255,255,255,0.25); color: #fff; }
 .setCols { display: grid; grid-template-columns: 1fr; }
 /* title with the language switch beside it (as on the main menu) */
@@ -147,6 +149,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   #settings .setBtns { margin-top: 10px; }
   #settings .btn { padding: 11px 12px 9px; font-size: 17px; }
 }
+/* shorter landscape phones (iPhone X / XS / 11 Pro 812 x 375, 12 / 13 mini 780 x 360): the same
+   two columns with less air, so the panel still fits without scrolling */
+@media (orientation: landscape) and (min-width: 740px) and (max-height: 380px) {
+  #settings .card { padding: 10px 18px 12px; }
+  #settings .card h2 { font-size: 22px; margin-bottom: 2px; }
+  #settings .setHead { margin-bottom: 4px; }
+  #settings .row { grid-template-columns: 98px 1fr 34px; padding: 3px 0 4px; }
+  #settings .row input[type=range] { height: 26px; }
+  #settings .seg button { padding: 6px 2px 5px; letter-spacing: 0.03em; }
+  #settings .setBtns { margin-top: 8px; }
+  #settings .btn { padding: 9px 10px 8px; font-size: 15px; }
+}
+/* larger screens (tablets): the confirmation fits the button on one line */
+@media (min-height: 561px) { #settings .btn.confirm { font-size: 14px; letter-spacing: 0.04em; white-space: nowrap; } }
 /* small landscape phones (iPhone SE): two columns too, each label above its control */
 @media (orientation: landscape) and (max-width: 739px) and (max-height: 560px) {
   #settings .card { width: calc(100vw - 2 * (var(--edge) + 6px)); padding: 10px 16px 12px; }
@@ -163,6 +179,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   #settings .seg .langBtn.segLang { font-size: 12px; padding: 5px 4px 4px; }
   #settings .setBtns { margin-top: 8px; }
   #settings .btn { padding: 9px 10px 8px; font-size: 15px; }
+}
+/* the smallest landscape phones (first iPhone SE, 568 x 320): tighter still */
+@media (orientation: landscape) and (max-width: 739px) and (max-height: 340px) {
+  #settings .card { padding: 8px 14px 9px; }
+  #settings .card h2 { font-size: 19px; }
+  #settings .row { padding: 1px 0 2px; font-size: 9.5px; }
+  #settings .row input[type=range] { height: 22px; }
+  #settings .seg button { font-size: 11px; padding: 4px 2px 3px; }
+  #settings .setBtns { margin-top: 6px; }
+  #settings .btn { padding: 7px 8px 6px; font-size: 14px; }
+  #settings .btn.confirm { font-size: 12px; letter-spacing: 0.04em; white-space: nowrap; }
 }
 #crashMsg { color: #ffc9cf; }
 /* this session's laps on the pause screen: beside the buttons on landscape phones */
@@ -236,12 +263,15 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #hudBtns { display: flex; gap: 10px; pointer-events: auto; }
 .hbtn { width: 44px; height: 44px; border-radius: 4px; background: var(--glass); border: 1px solid rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center; }
 .hbtn svg { width: 20px; height: 20px; fill: #fff; opacity: 0.9; }
-#camLabel { position: absolute; top: calc(var(--sa-t) + 60px); right: calc(var(--sa-r) + var(--edge)); font-family: var(--f-disp); font-size: 15px; font-weight: 700; letter-spacing: 0.12em; color: #fff; padding: 3px 12px 1px; opacity: 0; transition: opacity 0.4s; z-index: 0; }
+/* the camera's name flashes on the button row, beside the camera button (the track map is below) */
+#camLabel { position: absolute; top: calc(var(--sa-t) + 20px); right: calc(var(--sa-r) + var(--edge) + 108px); font-family: var(--f-disp); font-size: 15px; font-weight: 700; letter-spacing: 0.12em; color: #fff; padding: 3px 12px 1px; opacity: 0; transition: opacity 0.4s; z-index: 0; }
+@media (max-width: 700px) { #camLabel { right: calc(var(--sa-r) + var(--edge) + 104px); font-size: 13px; padding: 3px 9px 1px; } }
 #camLabel::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); background: var(--glass2); border-right: 3px solid var(--yellow); }
 /* messages sit in the band between the timing tower and the buttons (centred in it), never over the tower */
 #msg { position: absolute; top: calc(var(--sa-t) + 62px); left: calc(var(--sa-l) + var(--edge) + 160px); right: calc(var(--sa-r) + var(--edge) + 104px); text-align: center; pointer-events: none; }
 @media (max-width: 760px) { #msg .m { font-size: 16px !important; padding: 5px 14px 3px !important; white-space: normal; max-width: 100%; line-height: 1.15; } }
 #hud.cockpitView #msg { top: calc(var(--sa-t) + 64px); }
+#hud.withMap #msg { right: calc(var(--sa-r) + var(--edge) + 186px); }
 #msg .m { position: relative; display: inline-block; padding: 6px 20px 4px; font-family: var(--f-disp); font-weight: 700; font-size: 21px; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 6px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; z-index: 0; }
 #msg .m::before { content: ""; position: absolute; inset: 0; z-index: -1; transform: skewX(var(--skew)); background: var(--glass2); border-left: 4px solid #fff; border-radius: 2px; }
 #msg .m.on { opacity: 1; }
@@ -260,6 +290,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #revs i { width: 8px; height: 6px; border-radius: 1px; background: rgba(255,255,255,0.14); transform: skewX(var(--skew)); }
 #revs i.g { background: #22d36a; box-shadow: 0 0 6px rgba(34,211,106,0.6); } #revs i.r { background: #ff2a3c; box-shadow: 0 0 6px rgba(255,42,60,0.6); } #revs i.b { background: #3b82f6; box-shadow: 0 0 6px rgba(59,130,246,0.7); }
 #revs.flash i { background: #3b82f6 !important; }
+/* track map (js/trackmap.js): top right, under the camera / pause buttons, clear of the mirrors in
+   the cockpit and of the pedals; the messages keep to the left of it. The outline over a dark
+   casing reads on the sky, the buildings and in the tunnel */
+#map { position: absolute; top: calc(var(--sa-t) + 62px); right: calc(var(--sa-r) + var(--edge)); width: 176px; height: 80px; }
+#map[hidden], #map i[hidden] { display: none; }
+#map svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#map path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+#map .case { stroke: rgba(6,8,12,0.6); stroke-width: 6.5px; }
+#map .road { stroke: rgba(255,255,255,0.8); stroke-width: 2.4px; }
+#map .sec { stroke: rgba(255,255,255,0.95); stroke-width: 1.6px; }
+#map .sf { stroke: #ff2a3c; stroke-width: 2.6px; }
+#map i { position: absolute; left: 0; top: 0; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; will-change: transform; }
+#map i.car { background: var(--yellow); box-shadow: 0 0 0 1.5px rgba(0,0,0,0.8); }
+#map i.ghost { width: 8px; height: 8px; margin: -4px 0 0 -4px; background: rgba(160,225,255,0.92); box-shadow: 0 0 0 1.5px rgba(0,0,0,0.6); }
 #dmg { width: 26px; height: 44px; }
 #dmg .p { fill: rgba(255,255,255,0.24); transition: fill 0.3s; }
 #dmg .p.d1 { fill: #ffb020; } #dmg .p.d2 { fill: #ff3040; }
@@ -354,6 +398,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       </div>
     </div>
     <div id="camLabel">T-CAM</div>
+    <div id="map" aria-hidden="true"></div>
     <div id="msg"><div class="m" id="msg1"></div><br><div class="m" id="msg2"></div></div>
     <div id="dash">
       <svg id="dmg" viewBox="0 0 34 58" aria-hidden="true">
@@ -423,14 +468,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       <div class="row"><span data-i18n="set.master">Master volume</span><input type="range" id="sVol" min="0" max="1" step="0.05"><output id="oVol"></output></div>
       <div class="row"><span data-i18n="set.engine">Engine volume</span><input type="range" id="sEng" min="0" max="1" step="0.05"><output id="oEng"></output></div>
       <div class="row"><span data-i18n="set.fx">Effects volume</span><input type="range" id="sFx" min="0" max="1" step="0.05"><output id="oFx"></output></div>
-      <div class="row"><span data-i18n="set.fps">Show FPS</span><div class="seg" id="segFps"><button data-v="0" data-i18n="set.off">Off</button><button data-v="1" data-i18n="set.on">On</button></div></div>
       </div><div class="setCol">
       <div class="row"><span data-i18n="set.camera">Camera</span><div class="seg" id="segCam"><button data-v="cockpit" data-i18n="set.cockpit">Cockpit</button><button data-v="tcam" data-i18n="set.tcam">T-Cam</button><button data-v="chase" data-i18n="set.chase">Chase</button></div></div>
       <div class="row"><span data-i18n="set.gfx">Graphics</span><div class="seg" id="segGfx"><button data-v="auto" data-i18n="set.auto">Auto</button><button data-v="high" data-i18n="set.high">High</button><button data-v="medium" data-i18n="set.medium">Medium</button><button data-v="low" data-i18n="set.low">Low</button></div></div>
       <div class="row"><span data-i18n="set.assists">Driving assists</span><div class="seg" id="segAssist"><button data-v="standard" data-i18n="set.standard">Standard</button><button data-v="off" data-i18n="set.off">Off</button></div></div>
-      <div class="row"><span data-i18n="set.ghost">Ghost car</span><div class="seg" id="segGhost"><button data-v="0" data-i18n="set.off">Off</button><button data-v="1" data-i18n="set.on">On</button></div></div>
-      <div class="row"><span data-i18n="set.line">Racing line</span><div class="seg" id="segLine"><button data-v="0" data-i18n="set.off">Off</button><button data-v="1" data-i18n="set.on">On</button></div></div>
       </div></div>
+      <!-- what is drawn over the road and the HUD: each choice on its own (on = lit) -->
+      <div class="row showRow"><span data-i18n="set.show">On screen</span><div class="seg chips" id="chipsShow" role="group" data-i18n-aria="set.show" aria-label="On screen"><button data-k="ghost" data-i18n="set.ghost">Ghost car</button><button data-k="racingLine" data-i18n="set.line">Racing line</button><button data-k="map" data-i18n="set.map">Track map</button><button data-k="showFps" data-i18n="set.fpsChip">FPS</button></div></div>
       <div class="btnRow setBtns">
         <button class="btn" id="btnClearBest" data-i18n="set.clear">Clear best lap</button>
         <button class="btn primary" id="btnSettingsBack" data-i18n="set.done">Done</button>

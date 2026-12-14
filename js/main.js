@@ -61,14 +61,14 @@ async function boot() {
     import('./carmodel.js'), import('./carspec.js'), import('./physics.js'), import('./autopilot.js'),
   ]);
   setProgress(0.40, 'ld.circuit');
-  const [trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins, ghost, raceline] = await Promise.all([
+  const [trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins, ghost, raceline, trackmap] = await Promise.all([
     import('./trackmesh.js'), import('./scenery.js'), import('./corridor.js'), import('./cameras.js'), import('./controls.js'), import('./timing.js'),
     import('./hud.js'), import('./fx.js'), import('./audio.js'), import('./perf.js'), import('./envmap.js'),
-    import('./mirrors.js'), import('./lighting.js'), import('./carenv.js'), import('./shade.js'), import('./warmup.js'), import('./rttwins.js'), import('./ghost.js'), import('./raceline.js'),
+    import('./mirrors.js'), import('./lighting.js'), import('./carenv.js'), import('./shade.js'), import('./warmup.js'), import('./rttwins.js'), import('./ghost.js'), import('./raceline.js'), import('./trackmap.js'),
   ]);
   setProgress(0.48, 'ld.build');
   await nextFrame();
-  App = await setup({ carmodel, carspec, physics, autopilot, trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins, ghost, raceline });
+  App = await setup({ carmodel, carspec, physics, autopilot, trackmesh, scenery, corridor, cameras, controls, timing, hud, fx, audio, perf, envmap, mirrors, lighting, carenv, shade, warmup, rttwins, ghost, raceline, trackmap });
 }
 
 async function setup(M) {
@@ -193,9 +193,10 @@ async function setup(M) {
   const fx = new M.fx.Fx(scene, track, { quality: tierName });
   const audio = new M.audio.AudioSystem();
   const auto = new M.autopilot.Autopilot(track, racingLine, { pace: 0.92 });
+  const trackMap = new M.trackmap.TrackMap($('map'), track);
 
   const app = {
-    THREE, M, renderer, scene, camera, sun, hemi, perf, track, tm, sc, car, veh, rig, controls, timing, hud, fx, audio, auto, mirrors, env, carEnv, rtTwins, ghost, lineOverlay, carShade, shadeMs, carSunShade: 0,
+    THREE, M, renderer, scene, camera, sun, hemi, perf, track, tm, sc, car, veh, rig, controls, timing, hud, fx, audio, auto, mirrors, env, carEnv, rtTwins, ghost, lineOverlay, trackMap, carShade, shadeMs, carSunShade: 0,
     state: 'loading', simTime: 0, acc: 0, crashT: 0, exposure: 1, daylight: 1, lightS: null,
     LIGHT, lightCols: { sky: new THREE.Color(LIGHT.sky), ground: new THREE.Color(LIGHT.ground), lamp: new THREE.Color(0xffe2bd), floor: new THREE.Color(0x3a3733) },
     cine: { idx: -1, t: 0 }, lastFrame: performance.now(), fpsShown: settings.showFps || DEBUG.fps,
@@ -500,7 +501,8 @@ function tick(app) {
       }
     }
     rig.update(dt, veh, car.root, car.chassis, { curb: Math.max(...veh.curb) });
-    updateGhost(app);
+    const ghostOn = updateGhost(app);
+    if (settings.map) app.trackMap.update(car.root.position, ghostOn ? app.ghost.root.position : null);
     car.tcamPod.visible = rig.mode !== 'tcam';
     const hel = car.find('helmet'); if (hel) hel.visible = rig.mode !== 'cockpit';
     audio.update(dt, veh, track);
@@ -577,12 +579,15 @@ function watchContext(app) {
 
 // The ghost car at the same time into its lap as the player (the reference lap the delta uses);
 // hidden before the first line crossing, once its lap is over, and when switched off in Settings.
+// Returns whether the ghost has a place on the track now (the track map shows it even where the
+// car itself is faded out, close to the player's).
 function updateGhost(app) {
   const g = app.ghost, tm = app.timing;
   const active = app.state === 'driving' || app.state === 'paused' || app.state === 'crashed';
   const data = active && settings.ghost && tm.state === 'running' ? tm.refGhost() : null;
-  if (!data || !g.place(data, app.simTime - tm.lapStart)) { g.hide(); return; }
+  if (!data || !g.place(data, app.simTime - tm.lapStart)) { g.hide(); return false; }
   g.show(app.car.root.position, app.camera.position);
+  return true;
 }
 
 // Fixed 240 Hz sub-steps from an accumulator. The driver's inputs are sampled once per frame;
@@ -701,7 +706,7 @@ function bindUI(app) {
     $('pauseSub').textContent = t(app.pauseReason === 'focus' ? 'pause.focus' : 'pause.sub');
     if (app.state === 'paused') renderLaps(app);
     if (app.veh.damage.undriveable) $('crashMsg').textContent = t('crash.cell', { r: tReason(app.veh.damage.reason) });
-    if ($('settings').classList.contains('on')) $('btnClearBest').textContent = t(app.__bestCleared ? 'set.cleared' : 'set.clear');
+    if ($('settings').classList.contains('on') && app.__clrLabel) app.__clrLabel();
     app.hud.relabel();
     if (app.hud.camLabelT > 0) app.hud.flashCamera(t('cam.' + app.rig.mode));
   });
@@ -724,6 +729,9 @@ function bindUI(app) {
   matchMedia('(orientation: portrait)').addEventListener?.('change', (e) => { if (e.matches) lost(); });
 }
 
+// the track map on the HUD (Settings), with the messages kept to the left of it
+function showMap(on) { $('map').hidden = !on; $('hud').classList.toggle('withMap', on); }
+
 // Done, Escape and anything that leaves the pause screen close Settings the same way; nothing in
 // it keeps the focus (a focused slider would take the arrow keys that steer the car - Chromium
 // drops the focus of a hidden element by itself, not every browser may)
@@ -731,7 +739,7 @@ function closeSettings(app) {
   const panel = $('settings');
   if (panel.contains(document.activeElement)) document.activeElement.blur();
   panel.classList.remove('on');
-  app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
+  clearTimeout(app.__clearT); app.__clearStep = 'idle'; if (app.__clrLabel) app.__clrLabel();
   if (app.state === 'menu') renderMenuBest(app);
 }
 function openSettings(app) {
@@ -759,18 +767,34 @@ function openSettings(app) {
   // the new tier needs now, while paused, not on the next frames of driving
   seg('segGfx', 'gfx', (v) => { app.perf.setTier(v === 'auto' ? app.M.perf.autoTier() : v); app.redraw = true; app.M.warmup.warmUp(app).catch(() => {}).finally(() => { app.redraw = true; }); });
   seg('segAssist', 'assists', (v) => { app.veh.assists = v; });
-  // off / on choices (data-v 0 / 1) kept as booleans
-  const segBool = (id, key, onSet) => {
-    const el = $(id);
-    const sync = () => el.querySelectorAll('button').forEach(b => b.classList.toggle('on', (settings[key] ? '1' : '0') === b.dataset.v));
-    el.querySelectorAll('button').forEach(b => onTap(b, () => { settings[key] = b.dataset.v === '1'; saveSettings(); onSet(settings[key]); sync(); }));
+  // on-screen choices: each chip toggles its own setting (lit = on)
+  const chip = (key, onSet) => {
+    const b = panel.querySelector(`#chipsShow [data-k="${key}"]`);
+    const sync = () => { b.classList.toggle('on', !!settings[key]); b.setAttribute('aria-pressed', String(!!settings[key])); };
+    onTap(b, () => { settings[key] = !settings[key]; saveSettings(); onSet(settings[key]); sync(); });
     sync();
   };
-  segBool('segFps', 'showFps', (v) => { app.fpsShown = v; $('fps').style.display = v ? 'block' : 'none'; });
-  segBool('segGhost', 'ghost', (v) => { if (v) updateGhost(app); else app.ghost.hide(); app.redraw = true; });
-  segBool('segLine', 'racingLine', () => { app.redraw = true; });
-  app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
-  onTap($('btnClearBest'), () => { clearBest(); app.timing.clearBest(); app.__bestCleared = true; $('btnClearBest').textContent = t('set.cleared'); });
+  chip('ghost', (v) => { if (v) updateGhost(app); else app.ghost.hide(); app.redraw = true; });
+  chip('racingLine', () => { app.redraw = true; });
+  chip('map', showMap);
+  chip('showFps', (v) => { app.fpsShown = v; $('fps').style.display = v ? 'block' : 'none'; });
+  // Clear best lap deletes the saved lap, its ghost and the best sectors: a first tap asks, a
+  // second tap within 3 s clears (a stray tap no longer wipes a record)
+  const clr = $('btnClearBest');
+  app.__clearStep = 'idle'; clearTimeout(app.__clearT);
+  app.__clrLabel = () => {
+    clr.textContent = t(app.__clearStep === 'confirm' ? 'set.clearConfirm' : app.__clearStep === 'done' ? 'set.cleared' : 'set.clear');
+    clr.classList.toggle('confirm', app.__clearStep === 'confirm');
+  };
+  app.__clrLabel();
+  onTap(clr, () => {
+    clearTimeout(app.__clearT);
+    if (app.__clearStep === 'idle') {
+      app.__clearStep = 'confirm';
+      app.__clearT = setTimeout(() => { if (app.__clearStep === 'confirm') { app.__clearStep = 'idle'; app.__clrLabel(); } }, 3000);
+    } else if (app.__clearStep === 'confirm') { clearBest(); app.timing.clearBest(); app.__clearStep = 'done'; }
+    app.__clrLabel();
+  });
   onTap($('btnSettingsBack'), () => closeSettings(app));
   panel.classList.add('on');
 }
@@ -783,6 +807,7 @@ boot().then(() => {
   const app = App;
   window.__app = app;
   bindUI(app);
+  showMap(!!settings.map);
   watchContext(app);
   if (app.fpsShown) $('fps').style.display = 'block';
   setProgress(1, 'ld.ready');

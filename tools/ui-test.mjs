@@ -98,11 +98,32 @@ async function runLanguage(lang) {
   await touchTap('#btnSettings', { drift: 8 });
   check(`[${lang}] Settings opens on the first tap (thumb drifting 8 px)`, await ev(() => document.getElementById('settings').classList.contains('on')));
   await audit('settings', lang);
-  for (const [seg, v] of [['segGfx', 'medium'], ['segGfx', 'auto'], ['segAssist', 'off'], ['segAssist', 'standard'], ['segFps', '1'], ['segFps', '0'], ['segGhost', '0'], ['segGhost', '1'], ['segLine', '1'], ['segLine', '0'], ['segCam', 'tcam'], ['segCam', 'cockpit']]) {
+  for (const [seg, v] of [['segGfx', 'medium'], ['segGfx', 'auto'], ['segAssist', 'off'], ['segAssist', 'standard'], ['segCam', 'tcam'], ['segCam', 'cockpit']]) {
     await touchTap(`#${seg} [data-v="${v}"]`, { drift: 6 });
     const on = await ev(([s, v]) => document.querySelector(`#${s} [data-v="${v}"]`).classList.contains('on'), [seg, v]);
     check(`[${lang}] ${seg} → ${v} on the first tap`, on);
   }
+  // the on-screen chips: one tap toggles that choice alone (and a second tap restores it)
+  for (const k of ['showFps', 'ghost', 'racingLine', 'map']) {
+    const state = () => ev((k) => [...document.querySelectorAll('#chipsShow button')].map((b) => (b.dataset.k === k ? '*' : '') + (b.classList.contains('on') ? 1 : 0) + (b.getAttribute('aria-pressed') === 'true' ? 1 : 0)).join(' '), k);
+    const before = await state();
+    await touchTap(`#chipsShow [data-k="${k}"]`, { drift: 6 });
+    const mid = await state();
+    await touchTap(`#chipsShow [data-k="${k}"]`, { drift: 6 });
+    const after = await state();
+    const flip = (x) => x.split(' ').map((c) => c[0] === '*' ? '*' + (c[1] === '1' ? '00' : '11') : c).join(' ');
+    check(`[${lang}] On screen: ${k} toggles on the first tap, the others unchanged`, mid === flip(before) && after === before, `${before} → ${mid} → ${after}`);
+  }
+  // Clear best lap asks first: one tap only arms it (it disarms itself after 3 s, the best kept);
+  // a second tap within that time clears
+  const clr = () => ev(() => ({ txt: document.getElementById('btnClearBest').textContent, best: window.__app.timing.best }));
+  const L = lang === 'tr' ? ['En iyi turu sil', 'Silmek için tekrar dokun', 'En iyi tur silindi'] : ['Clear best lap', 'Tap again to clear', 'Best lap cleared'];
+  await ev(() => { window.__app.timing.best = 99.999; });
+  const c0 = await clr();
+  await touchTap('#btnClearBest', { drift: 6 }); const c1 = await clr();
+  await wait(3300); const c2 = await clr();
+  await touchTap('#btnClearBest', { drift: 6 }); await wait(350); await touchTap('#btnClearBest', { drift: 6 }); const c3 = await clr();
+  check(`[${lang}] Clear best lap: a single tap only asks (and disarms after 3 s); a second tap clears`, c0.txt === L[0] && c1.txt === L[1] && c1.best === 99.999 && c2.txt === L[0] && c2.best === 99.999 && c3.txt === L[2] && c3.best == null, [c0, c1, c2, c3].map((c) => `${c.txt}/${c.best}`).join(' → '));
   const other = lang === 'tr' ? 'en' : 'tr';
   await touchTap(`#segLang [data-lang="${other}"]`);
   const sw = await ev(() => ({ lang: document.documentElement.lang, title: document.querySelector('#settings h2').textContent }));
@@ -115,6 +136,14 @@ async function runLanguage(lang) {
   check(`[${lang}] Drive starts on the first tap`, await ev(() => window.__app.state) === 'driving');
   await wait(400);
   await audit('hud driving', lang);
+  // the track map: shown, the car on it, clear of every other part of the HUD and the controls
+  const mapBox = await ev(() => {
+    const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.width ? [r.left, r.top, r.right, r.bottom] : null; };
+    const m = box('map'), hit = (a, b) => a && b && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    const others = { times: box('times'), dash: box('dash'), hudBtns: box('hudBtns'), camLabel: box('camLabel'), msg: box('msg'), steerZone: box('steerZone'), pedals: box('pedals') };
+    return { m, clash: Object.keys(others).filter((k) => hit(m, others[k])), car: !document.querySelector('#map i.car').hidden };
+  });
+  check(`[${lang}] Track map on the HUD with the car on it, clear of the other HUD items`, mapBox.m && mapBox.car && !mapBox.clash.length, mapBox.clash.length ? 'overlaps ' + mapBox.clash.join(', ') : '');
   // camera: one tap = exactly one camera step
   const cams = [];
   for (let i = 0; i < 3; i++) { await touchTap('#btnCam', { drift: 5 }); cams.push(await ev(() => window.__app.rig.mode)); }

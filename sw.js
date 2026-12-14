@@ -3,7 +3,7 @@
    The whole app is cached when the worker installs, so the game starts offline from the first
    visit on, and right after an update too (the previous version's cache is deleted then); the
    list must name every file the game loads (tools/offline-test.mjs checks it against js/). */
-const VERSION = 'v1.9.0';
+const VERSION = 'v1.10.0';
 const CACHE = 'monaco-tt-' + VERSION;
 const APP = [
   './js/audio.js', './js/autopilot.js', './js/bench.js', './js/cameras.js', './js/carenv.js',
@@ -14,7 +14,7 @@ const APP = [
   './js/main.js', './js/mirrors.js', './js/perf.js', './js/physics.js', './js/raceline.js',
   './js/rttwins.js', './js/scenery.js', './js/settings.js', './js/shade.js', './js/streetlife.js',
   './js/sunshadow.js', './js/tap.js', './js/textures.js', './js/timing.js', './js/track-core.js',
-  './js/trackdata.js', './js/trackmesh.js', './js/warmup.js',
+  './js/trackdata.js', './js/trackmap.js', './js/trackmesh.js', './js/warmup.js',
 ];
 const CORE = ['./', './index.html', './manifest.webmanifest?v=3', './vendor/three/three.module.min.js',
   './vendor/three/addons/BufferGeometryUtils.js', './vendor/three/addons/RoomEnvironment.js',
