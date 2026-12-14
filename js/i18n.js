@@ -76,7 +76,7 @@ const STR = {
     'dmg.Heavy frontal impact': 'Şiddetli önden çarpışma',
     'set.title': 'Ayarlar', 'set.steer': 'Direksiyon hassasiyeti', 'set.master': 'Ana ses', 'set.engine': 'Motor sesi', 'set.fx': 'Efekt sesi',
     'set.camera': 'Kamera', 'set.cockpit': 'Kokpit', 'set.tcam': 'T-Cam', 'set.chase': 'Takip',
-    'set.gfx': 'Grafik', 'set.auto': 'Otomatik', 'set.high': 'Yüksek', 'set.medium': 'Orta', 'set.low': 'Düşük',
+    'set.gfx': 'Grafik', 'set.auto': 'Oto', 'set.high': 'Yüksek', 'set.medium': 'Orta', 'set.low': 'Düşük',
     'set.assists': 'Sürüş yardımları', 'set.standard': 'Standart', 'set.off': 'Kapalı', 'set.on': 'Açık', 'set.fps': 'FPS göster', 'set.ghost': 'Hayalet araç', 'set.line': 'Yarış çizgisi', 'set.lang': 'Dil',
     'set.clear': 'En iyi turu sil', 'set.cleared': 'En iyi tur silindi', 'set.done': 'Tamam',
     'rot.title': 'Oynamak için telefonunu yan çevir.', 'rot.sub': 'F1-27 yatay ekranda, iki başparmakla oynanır.',

@@ -320,7 +320,7 @@ function quickRestart(app, fromMenu = false, flying = false) {
   controls.clear();
   app.simTime = 0; app.acc = 0; app.crashT = 0;
   app.rig.chaseInit = false;
-  if (!fromMenu) { show('pause', false); show('crash', false); app.state = 'driving'; app.controls.enabled = true; app.audio.resume(); app.audio.setEngineOn(true); }
+  if (!fromMenu) { show('pause', false); show('crash', false); if (settingsOpen(app)) closeSettings(app); app.state = 'driving'; app.controls.enabled = true; app.audio.resume(); app.audio.setEngineOn(true); }
 }
 
 // Stuck but driveable car -> safe position nearby, facing the right way. Damage is kept and
@@ -367,7 +367,7 @@ function renderLaps(app) {
   $('lapList').replaceChildren(...rows);
 }
 function resume(app) {
-  show('pause', false); show('settings', false);
+  show('pause', false); if (settingsOpen(app)) closeSettings(app);
   if (app.veh.damage.undriveable) { app.state = 'crashed'; show('crash', true); return; }
   app.state = 'driving';
   app.controls.clear();
@@ -705,7 +705,11 @@ function bindUI(app) {
     app.hud.relabel();
     if (app.hud.camLabelT > 0) app.hud.flashCamera(t('cam.' + app.rig.mode));
   });
+  // keyboard: Settings is modal - Escape or P closes it (back to the menu or the pause screen)
+  // and the game keys wait until it is closed; a key held down acts once
   window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (settingsOpen(app)) { if (e.code === 'Escape' || e.code === 'KeyP') closeSettings(app); return; }
     if (e.code === 'KeyC') $('btnCam').click();
     if (e.code === 'KeyP' || e.code === 'Escape') { if (app.state === 'driving') pause(app, 'button'); else if (app.state === 'paused') resume(app); }
     if (e.code === 'KeyR' && app.state === 'driving') resetCar(app);
@@ -720,6 +724,16 @@ function bindUI(app) {
   matchMedia('(orientation: portrait)').addEventListener?.('change', (e) => { if (e.matches) lost(); });
 }
 
+// Done, Escape and anything that leaves the pause screen close Settings the same way; nothing in
+// it keeps the focus (a focused slider would take the arrow keys that steer the car - Chromium
+// drops the focus of a hidden element by itself, not every browser may)
+function closeSettings(app) {
+  const panel = $('settings');
+  if (panel.contains(document.activeElement)) document.activeElement.blur();
+  panel.classList.remove('on');
+  app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
+  if (app.state === 'menu') renderMenuBest(app);
+}
 function openSettings(app) {
   const panel = $('settings');
   const bindRange = (id, out, key, fmt) => {
@@ -757,7 +771,7 @@ function openSettings(app) {
   segBool('segLine', 'racingLine', () => { app.redraw = true; });
   app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear');
   onTap($('btnClearBest'), () => { clearBest(); app.timing.clearBest(); app.__bestCleared = true; $('btnClearBest').textContent = t('set.cleared'); });
-  onTap($('btnSettingsBack'), () => { panel.classList.remove('on'); app.__bestCleared = false; $('btnClearBest').textContent = t('set.clear'); if (app.state === 'menu') renderMenuBest(app); });
+  onTap($('btnSettingsBack'), () => closeSettings(app));
   panel.classList.add('on');
 }
 
