@@ -88,18 +88,34 @@ function bullPath(ctx, x, y, w, h, faceLeft) {
   if (faceLeft) { ctx.translate(w, 0); ctx.scale(-1, 1); }
   ctx.scale(w / 100, h / 50);
   ctx.beginPath();
-  ctx.moveTo(8, 22);
-  ctx.bezierCurveTo(14, 10, 40, 6, 62, 10);       // back
-  ctx.bezierCurveTo(72, 12, 78, 14, 84, 20);      // neck
-  ctx.lineTo(96, 18); ctx.lineTo(90, 24);          // horn
-  ctx.lineTo(99, 30); ctx.lineTo(88, 31);          // head / snout
-  ctx.bezierCurveTo(86, 36, 80, 38, 76, 36);
-  ctx.lineTo(80, 48); ctx.lineTo(74, 48); ctx.lineTo(68, 36);   // front leg
-  ctx.bezierCurveTo(56, 38, 44, 38, 32, 36);
-  ctx.lineTo(26, 48); ctx.lineTo(20, 48); ctx.lineTo(22, 34);   // hind leg
-  ctx.bezierCurveTo(14, 32, 10, 30, 8, 26);
-  ctx.lineTo(0, 30); ctx.lineTo(6, 22);            // tail
+  // the charging bull: head down, horns forward, front legs folded, hind legs stretched back
+  ctx.moveTo(2, 8);
+  ctx.bezierCurveTo(5, 12, 8, 15, 12, 16);                      // tail to the rump
+  ctx.bezierCurveTo(24, 10, 44, 2, 58, 3);                      // back up to the shoulder hump
+  ctx.bezierCurveTo(68, 4, 76, 9, 82, 14);                      // neck
+  ctx.lineTo(98, 4); ctx.lineTo(87, 18);                        // horn
+  ctx.bezierCurveTo(91, 26, 95, 33, 96, 38);                    // face
+  ctx.lineTo(90, 41); ctx.lineTo(82, 36);                       // snout, throat
+  ctx.lineTo(87, 46); ctx.lineTo(80, 49); ctx.lineTo(72, 39);   // folded front leg
+  ctx.bezierCurveTo(60, 37, 44, 35, 36, 32);                    // belly
+  ctx.lineTo(26, 39); ctx.lineTo(13, 46); ctx.lineTo(1, 49);    // hind leg stretched back
+  ctx.lineTo(4, 44); ctx.lineTo(16, 38); ctx.lineTo(20, 30);
+  ctx.bezierCurveTo(14, 26, 8, 22, 5, 19);                      // thigh to the tail root
+  ctx.lineTo(0, 13);
   ctx.closePath();
+  ctx.restore();
+}
+
+// yellow flame lines across the bull's body (same box / facing as bullPath)
+function bullFlames(ctx, x, y, w, h, faceLeft) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (faceLeft) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+  ctx.scale(w / 100, h / 50);
+  ctx.beginPath();
+  ctx.moveTo(16, 21); ctx.bezierCurveTo(28, 14, 40, 20, 52, 13); ctx.bezierCurveTo(58, 10, 64, 12, 70, 9);
+  ctx.moveTo(24, 29); ctx.bezierCurveTo(36, 23, 48, 29, 60, 23); ctx.bezierCurveTo(66, 20, 72, 24, 78, 20);
+  ctx.moveTo(40, 33); ctx.bezierCurveTo(50, 30, 58, 33, 68, 31);
   ctx.restore();
 }
 
@@ -132,17 +148,19 @@ export function makeLiveryTexture(size = 2048) {
       const [, yTop] = P(0, 0.14), [, yBot] = P(0, -0.05);
       ctx.fillStyle = '#101218'; ctx.fillRect(Math.min(x0, x1), yTop, Math.abs(x1 - x0), yBot - yTop);
     }
-    // nose: yellow tip fading to orange, then navy
+    // nose (2024 photos): Red Bull yellow over the whole nose side, a touch of orange at the
+    // tip, ending in a raked edge just ahead of the front suspension; a large red charging bull
+    // on its rear half, head towards the cockpit
     {
-      const [xa] = P(Z.noseTip - 0.05, 0), [xb] = P(Z.fromFA(-0.55), 0);
+      const [xa] = P(Z.noseTip - 0.05, 0), [xb] = P(Z.fromFA(-0.06), 0);
       const g = ctx.createLinearGradient(xa, 0, xb, 0);
-      g.addColorStop(0, RB_YELLOW); g.addColorStop(0.55, RB_ORANGE); g.addColorStop(0.85, '#e0582a'); g.addColorStop(1, NAVY);
+      g.addColorStop(0, RB_ORANGE); g.addColorStop(0.16, '#fdb515'); g.addColorStop(0.32, RB_YELLOW); g.addColorStop(1, RB_YELLOW);
       ctx.fillStyle = g;
-      const [, y0] = P(0, 0.42), [, y1] = P(0, 0.12);
-      ctx.fillRect(Math.min(xa, xb), y0, Math.abs(xb - xa), y1 - y0);
-      // red bull on the nose side
-      const [bx] = P(Z.fromFA(-0.95), 0), [, by] = P(0, 0.36);
-      const bw = 0.42 * ppm, bh = 0.16 * ppm;
+      const poly = [[Z.noseTip - 0.05, 0.64], [Z.fromFA(-0.06), 0.64], [Z.fromFA(-0.22), 0.08], [Z.noseTip - 0.05, 0.08]];
+      ctx.beginPath(); poly.forEach(([z, y], i) => { const [px, py] = P(z, y); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+      ctx.closePath(); ctx.fill();
+      const [bx] = P(Z.fromFA(-0.74), 0), [, by] = P(0, 0.425);
+      const bw = 0.62 * ppm, bh = 0.18 * ppm;
       ctx.fillStyle = RB_RED;
       bullPath(ctx, left ? bx : bx - bw, by, bw, bh, !left);
       ctx.fill();
@@ -169,43 +187,48 @@ export function makeLiveryTexture(size = 2048) {
       seg(1.40, 2.35, 0.578, 0.012);
     }
     // (sponsor wordmarks are sharp conformal decals: see carmodel.js / decals.js)
-    // airbox & engine cover upper: yellow sun -> orange -> red bull -> navy
+    // airbox & engine cover upper (2024 side photo): orange above a level line at 0.758 m (the
+    // shoulder crease), yellow round the inlet; the red bull charges forward along the top, its
+    // outline picked out in yellow, and is cut off by that line
     {
-      const [xa] = P(Z.fromFA(1.70), 0), [xb] = P(Z.fromFA(3.05), 0);
+      const [xa] = P(Z.fromFA(1.70), 0), [xb] = P(Z.fromFA(3.40), 0);
       const g = ctx.createLinearGradient(xa, 0, xb, 0);
-      // yellow round the inlet, deep orange down the airbox flanks, red towards the rear
-      g.addColorStop(0, RB_YELLOW); g.addColorStop(0.07, '#f9a01c'); g.addColorStop(0.20, '#f2801a'); g.addColorStop(0.55, '#e2462b'); g.addColorStop(1, '#c8302a');
-      ctx.fillStyle = g;
-      const [, y0] = P(0, 1.05);
-      // lower edge (2024 side photo): high at the airbox, sweeping down along the cooling gulley
-      const edge = [[1.70, 0.80], [1.85, 0.76], [2.10, 0.74], [2.45, 0.70], [2.80, 0.64], [3.05, 0.60]];
-      ctx.beginPath();
-      ctx.moveTo(xa, y0); ctx.lineTo(xb, y0);
-      for (let i = edge.length - 1; i >= 0; i--) { const [fa, yy] = edge[i]; const [ex, ey] = P(Z.fromFA(fa), yy); ctx.lineTo(ex, ey); }
-      ctx.closePath(); ctx.fill();
-      const [bx] = P(Z.fromFA(2.05), 0), [, by] = P(0, 0.86);
-      const bw = 0.62 * ppm, bh = 0.24 * ppm;
-      ctx.fillStyle = RB_RED;
-      bullPath(ctx, left ? bx - bw * 0.15 : bx - bw * 0.85, by, bw, bh, !left);
-      ctx.fill();
+      g.addColorStop(0, '#fbaa1c'); g.addColorStop(0.06, '#f6961e'); g.addColorStop(0.14, '#f28a20'); g.addColorStop(1, '#ec7a23');
+      const [, y0] = P(0, 1.10), [, y1] = P(0, 0.758);
+      const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb);
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+      ctx.fillStyle = g; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // bull from FA+2.12 (horns, snout low at the front) to FA+3.08 (tail), back along the top line
+      const [fx] = P(Z.fromFA(2.10), 0), [rx] = P(Z.fromFA(3.08), 0), [, ty] = P(0, 1.02);
+      const bw = Math.abs(rx - fx), bh = 0.36 * ppm, dir = Math.sign(rx - fx);
+      ctx.translate(fx, ty); ctx.rotate(dir * 8 * Math.PI / 180);
+      bullPath(ctx, dir > 0 ? 0 : -bw, 0, bw, bh, dir > 0);
+      ctx.fillStyle = RB_RED; ctx.fill();
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#ffd21a';
+      ctx.lineWidth = 0.02 * ppm; ctx.stroke();
+      bullFlames(ctx, dir > 0 ? 0 : -bw, 0, bw, bh, dir > 0);
+      ctx.lineWidth = 0.013 * ppm; ctx.stroke();
+      ctx.restore();
     }
   }
 
   // ---- top view ----
   {
     const T = (z, x) => topPx(z, x);
-    // nose top: yellow tip -> orange, red bull, number
-    const [xa] = T(Z.noseTip - 0.05, 0), [xb] = T(Z.fromFA(-0.45), 0);
+    // nose top: yellow from the tip back to just ahead of the sponsor stack, then navy
+    const [xa] = T(Z.noseTip - 0.05, 0), [xb] = T(Z.fromFA(-0.36), 0);
     const g = ctx.createLinearGradient(xa, 0, xb, 0);
-    g.addColorStop(0, RB_YELLOW); g.addColorStop(0.6, RB_ORANGE); g.addColorStop(0.9, '#de4f2a'); g.addColorStop(1, NAVY);
+    g.addColorStop(0, RB_ORANGE); g.addColorStop(0.2, '#fdb515'); g.addColorStop(0.36, RB_YELLOW); g.addColorStop(0.93, RB_YELLOW); g.addColorStop(1, NAVY);
     ctx.fillStyle = g;
     const [, y0] = T(0, -0.30), [, y1] = T(0, 0.30);
     ctx.fillRect(Math.min(xa, xb), y0, Math.abs(xb - xa), y1 - y0);
     // (the car number and the sponsor stack on the chassis / nose top are sharp decals)
     // engine cover top
-    const [ea] = T(Z.fromFA(1.74), 0), [eb] = T(Z.fromFA(3.05), 0);
+    // (orange back to FA+3.0 where the side outline's orange tail ends, as on the photos)
+    const [ea] = T(Z.fromFA(1.74), 0), [eb] = T(Z.fromFA(3.10), 0);
     const g2 = ctx.createLinearGradient(ea, 0, eb, 0);
-    g2.addColorStop(0, RB_YELLOW); g2.addColorStop(0.35, RB_ORANGE); g2.addColorStop(0.8, '#e2462b'); g2.addColorStop(1, NAVY);
+    g2.addColorStop(0, '#fbaa1c'); g2.addColorStop(0.08, '#f6961e'); g2.addColorStop(0.2, '#f28a20'); g2.addColorStop(0.86, '#ec7a23'); g2.addColorStop(0.93, NAVY); g2.addColorStop(1, NAVY);
     ctx.fillStyle = g2;
     const [, e0] = T(0, -0.26), [, e1] = T(0, 0.26);
     ctx.fillRect(Math.min(ea, eb), e0, Math.abs(eb - ea), e1 - e0);

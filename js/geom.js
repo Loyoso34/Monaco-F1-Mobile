@@ -94,17 +94,19 @@ export function chassisSection(p) {
   const k = Math.min(1, Math.max(0, cw / 0.12));
   const kk = k * k * (3 - 2 * k);
   const lipX = xStart * 0.5 * (1 - kk) + Math.min(Math.max(cw, 0.02), xStart - 0.005) * kk;
-  for (let i = 0; i < 4; i++) {
-    const t = i / 4;
-    half.push([xStart + (lipX + 0.02 - xStart) * t, top]);
-  }
+  // Where there is no opening (dip 0) the 9 points run evenly from the corner to the centre
+  // line; the lip layout (which doubles back on itself on narrow sections: it folded the
+  // surface into a dark seam down the nose) blends in as the opening deepens.
   const dd = dip;
   const lipDrop = Math.min(1, dd / 0.05);
-  half.push([lipX + 0.005, top - 0.012 * lipDrop]);
-  half.push([lipX - 0.01, top - 0.04 * lipDrop]);
-  half.push([lipX - 0.03, top - dd * 0.65]);
-  half.push([lipX * 0.6, top - dd]);
-  half.push([lipX * 0.2, top - dd]);
+  const lip = [];
+  for (let i = 0; i < 4; i++) lip.push([xStart + (lipX + 0.02 - xStart) * (i / 4), top]);
+  lip.push([lipX + 0.005, top - 0.012 * lipDrop]);
+  lip.push([lipX - 0.01, top - 0.04 * lipDrop]);
+  lip.push([lipX - 0.03, top - dd * 0.65]);
+  lip.push([lipX * 0.6, top - dd]);
+  lip.push([lipX * 0.2, top - dd]);
+  lip.forEach(([x, y], i) => half.push([xStart * (9 - i) / 9 + (x - xStart * (9 - i) / 9) * lipDrop, y]));
   // half has 4+4+4+5+9 = 26 points (x >= 0), from bottom centre to near top centre.
   const loop = [];
   for (const q of half) loop.push([q[0], q[1]]);

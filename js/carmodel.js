@@ -89,6 +89,14 @@ function drawBybitDecal(c, w, h) {
   c.fillStyle = '#f4f4f6'; c.fillText('T', wb + gap + bar + gap, 0);
   c.restore();
 }
+// Esso badge as on the front wing endplates: white oval ring, white lettering, on the paint
+function drawEsso(c, w, h) {
+  c.save();
+  c.strokeStyle = '#f4f4f6'; c.lineWidth = h * 0.085;
+  c.beginPath(); c.ellipse(w / 2, h / 2, w / 2 - c.lineWidth, h / 2 - c.lineWidth, 0, 0, Math.PI * 2); c.stroke();
+  c.restore();
+  fitText(c, w, h, 'Esso', { color: '#f4f4f6', weight: 800, stretch: 1.05, pad: 0.2, letter: 0.02 });
+}
 // ORACLE wordmark drawn from geometric glyphs (no font): stadium-shaped O and C, R with a
 // stadium bowl and a straight diagonal leg, A without a full crossbar (the bar leaves the left
 // leg and stops short of the right one), square terminals; stroke ~15 % of the cap height.
@@ -238,12 +246,14 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     carbon: hi
       ? new THREE.MeshPhysicalMaterial({ color: 0x9a9aa2, map: tex.carbon.map, normalMap: tex.carbon.normal, normalScale: new THREE.Vector2(0.16, 0.16), roughness: 0.40, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.07, envMapIntensity: 1.0 })
       : new THREE.MeshStandardMaterial({ color: 0x9a9aa2, map: tex.carbon.map, roughness: 0.3, metalness: 0.0, envMapIntensity: 1.0 }),
-    carbonMatte: new THREE.MeshStandardMaterial({ color: 0x74747a, map: tex.carbon.map, normalMap: tex.carbon.normal, normalScale: new THREE.Vector2(0.12, 0.12), roughness: 0.80, metalness: 0.0, envMapIntensity: 0.6 }),
+    // (floor plate, fences, bib: near-black on the 2024 photos, even in sunlight)
+    carbonMatte: new THREE.MeshStandardMaterial({ color: 0x3e3e44, map: tex.carbon.map, normalMap: tex.carbon.normal, normalScale: new THREE.Vector2(0.12, 0.12), roughness: 0.80, metalness: 0.0, envMapIntensity: 0.45 }),
     // sculpted floor bodywork: exposed carbon under a clear coat, a little softer than the wings
-    // so its curvature shows as a broad, moving reflection; weave kept faint for motion
+    // so its curvature shows as a broad, moving reflection; weave kept faint for motion. Dark
+    // enough to read black from above (3/4 photos) with a grey sheen side-on (side photo)
     carbonBody: hi
-      ? new THREE.MeshPhysicalMaterial({ color: 0xd0d0d6, map: tex.carbon.map, normalMap: tex.carbon.normal, normalScale: new THREE.Vector2(0.10, 0.10), roughness: 0.46, metalness: 0.0, clearcoat: 0.9, clearcoatRoughness: 0.14, envMapIntensity: 1.1 })
-      : new THREE.MeshStandardMaterial({ color: 0xd0d0d6, map: tex.carbon.map, roughness: 0.34, metalness: 0.0, envMapIntensity: 1.1 }),
+      ? new THREE.MeshPhysicalMaterial({ color: 0x8a8a92, map: tex.carbon.map, normalMap: tex.carbon.normal, normalScale: new THREE.Vector2(0.10, 0.10), roughness: 0.46, metalness: 0.0, clearcoat: 0.7, clearcoatRoughness: 0.14, envMapIntensity: 0.8 })
+      : new THREE.MeshStandardMaterial({ color: 0x8a8a92, map: tex.carbon.map, roughness: 0.38, metalness: 0.0, envMapIntensity: 0.8 }),
     tyre: new THREE.MeshStandardMaterial({ map: tex.tyre.map, roughnessMap: tex.tyre.roughness, roughness: 1.0, metalness: 0, envMapIntensity: 0.8 }),
     rim: new THREE.MeshStandardMaterial({ color: 0x1c1c20, roughness: 0.35, metalness: 0.7 }),
     cover: new THREE.MeshStandardMaterial({ map: tex.cover, roughness: 0.42, metalness: 0.25 }),
@@ -258,8 +268,8 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     lightOff: new THREE.MeshStandardMaterial({ color: 0x400606, emissive: 0xff1010, emissiveIntensity: 0.0, roughness: 0.3 }),
     exhaust: new THREE.MeshStandardMaterial({ color: 0x5a5560, roughness: 0.4, metalness: 0.9 }),
     wing: hi
-      ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.0, clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.0 })
-      : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.0 }),
+      ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, clearcoat: 0.35, clearcoatRoughness: 0.22, envMapIntensity: 0.8 })
+      : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.0 }),
     display: new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: 0x2266ff, emissiveIntensity: 0.25, roughness: 0.2 }),
   };
 
@@ -295,10 +305,11 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
   // =============================================================================================
   // SURVIVAL CELL + NOSE (one loft, with the cockpit opening formed by the section "dip")
   const CH = [
-    { z: q(-1.270), w: 0.060, wTop: 0.045, top: 0.262, bot: 0.168, rt: 0.040, rb: 0.035, cw: 0, dip: 0 },
-    { z: q(-1.215), w: 0.084, wTop: 0.066, top: 0.278, bot: 0.160, rt: 0.050, rb: 0.040, cw: 0, dip: 0 },
-    { z: q(-1.000), w: 0.116, wTop: 0.090, top: 0.316, bot: 0.163, rt: 0.060, rb: 0.045, cw: 0, dip: 0 },
-    { z: q(-0.700), w: 0.146, wTop: 0.113, top: 0.366, bot: 0.175, rt: 0.065, rb: 0.050, cw: 0, dip: 0 },
+    // nose (2024 front photos): broad, blunt tip sitting low over the mainplane
+    { z: q(-1.270), w: 0.078, wTop: 0.060, top: 0.258, bot: 0.140, rt: 0.045, rb: 0.035, cw: 0, dip: 0 },
+    { z: q(-1.215), w: 0.098, wTop: 0.078, top: 0.280, bot: 0.138, rt: 0.052, rb: 0.040, cw: 0, dip: 0 },
+    { z: q(-1.000), w: 0.125, wTop: 0.100, top: 0.322, bot: 0.150, rt: 0.060, rb: 0.045, cw: 0, dip: 0 },
+    { z: q(-0.700), w: 0.151, wTop: 0.120, top: 0.370, bot: 0.172, rt: 0.065, rb: 0.050, cw: 0, dip: 0 },
     { z: q(-0.400), w: 0.170, wTop: 0.133, top: 0.424, bot: 0.190, rt: 0.070, rb: 0.050, cw: 0, dip: 0 },
     { z: q(-0.150), w: 0.186, wTop: 0.148, top: 0.474, bot: 0.200, rt: 0.070, rb: 0.050, cw: 0, dip: 0 },
     { z: q(0.000), w: 0.196, wTop: 0.158, top: 0.505, bot: 0.205, rt: 0.070, rb: 0.050, cw: 0, dip: 0 },
@@ -346,16 +357,20 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
 
   // =============================================================================================
   // ENGINE COVER + AIRBOX + GEARBOX
+  // tops measured on the 2024 Austria side photo (orange outline per column, far-edge corrected):
+  // ~0.96 m from the airbox back to FA+2.5, then 0.90 / 0.83 / 0.77 / 0.74 m at FA+2.7 / 2.85 / 3.0 / 3.2
   const EC = [
     { z: q(1.850), w: 0.196, wTop: 0.112, top: 0.952, bot: 0.300, rt: 0.085, rb: 0.050 },
-    { z: q(1.980), w: 0.228, wTop: 0.136, top: 0.946, bot: 0.250, rt: 0.090, rb: 0.050 },
-    { z: q(2.200), w: 0.250, wTop: 0.150, top: 0.884, bot: 0.215, rt: 0.090, rb: 0.050 },
-    { z: q(2.500), w: 0.246, wTop: 0.142, top: 0.784, bot: 0.200, rt: 0.085, rb: 0.050 },
-    { z: q(2.850), w: 0.212, wTop: 0.120, top: 0.684, bot: 0.200, rt: 0.075, rb: 0.050 },
-    { z: q(3.200), w: 0.160, wTop: 0.092, top: 0.580, bot: 0.205, rt: 0.060, rb: 0.045 },
-    { z: Z.RA, w: 0.112, wTop: 0.066, top: 0.505, bot: 0.220, rt: 0.045, rb: 0.040 },
-    { z: Z.RA + 0.28, w: 0.080, wTop: 0.050, top: 0.455, bot: 0.245, rt: 0.035, rb: 0.035 },
-    { z: Z.RA + 0.40, w: 0.062, wTop: 0.042, top: 0.432, bot: 0.262, rt: 0.030, rb: 0.030 },
+    { z: q(1.980), w: 0.228, wTop: 0.136, top: 0.955, bot: 0.250, rt: 0.090, rb: 0.050 },
+    { z: q(2.200), w: 0.250, wTop: 0.150, top: 0.958, bot: 0.215, rt: 0.090, rb: 0.050 },
+    { z: q(2.500), w: 0.246, wTop: 0.142, top: 0.940, bot: 0.200, rt: 0.085, rb: 0.050 },
+    { z: q(2.700), w: 0.230, wTop: 0.130, top: 0.895, bot: 0.200, rt: 0.080, rb: 0.050 },
+    { z: q(2.850), w: 0.212, wTop: 0.120, top: 0.825, bot: 0.200, rt: 0.075, rb: 0.050 },
+    { z: q(3.000), w: 0.190, wTop: 0.108, top: 0.770, bot: 0.202, rt: 0.068, rb: 0.048 },
+    { z: q(3.200), w: 0.160, wTop: 0.092, top: 0.735, bot: 0.205, rt: 0.060, rb: 0.045 },
+    { z: Z.RA, w: 0.112, wTop: 0.066, top: 0.660, bot: 0.220, rt: 0.045, rb: 0.040 },
+    { z: Z.RA + 0.28, w: 0.080, wTop: 0.050, top: 0.540, bot: 0.245, rt: 0.035, rb: 0.035 },
+    { z: Z.RA + 0.40, w: 0.062, wTop: 0.042, top: 0.480, bot: 0.262, rt: 0.030, rb: 0.030 },
   ];
   const ecSecs = [];
   for (let z = EC[0].z; z <= EC[EC.length - 1].z + 1e-6; z += 0.05) ecSecs.push({ z, pts: chassisSection(sampleKeys(EC, z)) });
@@ -374,15 +389,27 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     lip.scale(1.12, 1, 1); lip.translate(0, -0.105, q(1.846) + 0.002);
     // (lip is hidden inside the engine cover except for its rim)
   }
+  // airbox 'ears': carbon teardrop blisters on the roll hoop flanks (2024 side photo, FA+1.98 to
+  // FA+2.20 at ~0.9 m, round end forward)
+  for (const side of [1, -1]) {
+    const eg = new THREE.SphereGeometry(1, 10, 6);
+    if (side < 0) eg.rotateY(Math.PI);                 // UV seam towards the car
+    const pe = eg.attributes.position;
+    for (let i = 0; i < pe.count; i++) { const t = pe.getZ(i); if (t > 0) { pe.setX(i, pe.getX(i) * (1 - 0.75 * t)); pe.setY(i, pe.getY(i) * (1 - 0.6 * t)); } }
+    eg.computeVertexNormals();
+    eg.scale(0.022, 0.026, 0.11); eg.translate(side * 0.168, 0.905, q(2.08));
+    add(chassis, eg, M.carbon, 'airboxEar');
+  }
   // T-cam pod on the roll hoop (black on car #1)
   const tcamPod = group(chassis, 'tcamPod');
   {
-    const g = new THREE.BoxGeometry(0.11, 0.032, 0.05); g.translate(0, 0.968, q(1.905));
+    // the 2024 T-bar (front and side photos): a 0.24 m black bar ~0.1 m above the airbox on a
+    // stocky post (the lens itself, CAMERA_MOUNTS.tcam, stays at its measured height, just ahead)
+    // side photo: a 0.16 m deep black block on the airbox from FA+1.90 to FA+2.06
+    const g = new THREE.BoxGeometry(0.24, 0.032, 0.15); g.translate(0, 1.046, q(1.975));
     add(tcamPod, g, M.black, 'tcam');
-    for (const sx of [-1, 1]) {
-      const f = new THREE.BoxGeometry(0.012, 0.03, 0.04); f.translate(sx * 0.045, 0.995, q(1.905));
-      add(tcamPod, f, M.black, 'tcamEar');
-    }
+    const post = new THREE.BoxGeometry(0.07, 0.08, 0.16); post.translate(0, 0.99, q(1.98));
+    add(tcamPod, post, M.black, 'tcamPost');
   }
   // gearbox / rear crash structure + rear light + exhaust
   {
@@ -403,17 +430,19 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
   // =============================================================================================
   // SIDEPODS (RB20: narrow letterbox inlet under an overbite, deep undercut, downwash ramp)
   // (2024 side photo: the inlet sits just behind the mirrors at ~1.0 m behind the front axle,
-  // the sidepod's flank runs from there; the section grows to full width by ~1.6 m)
+  // the sidepod's flank runs from there; the section grows to full width by ~1.6 m. The flank
+  // ends in a tight lower edge on the photo's undercut line - 0.37 m at 1.6 m, 0.35 at 1.9,
+  // 0.32 at 2.3 - with the deep, shadowed recess over the floor body below it)
   const SP = [
     { z: q(1.000), xc: 0.430, w: 0.125, wTop: 0.112, top: 0.586, bot: 0.432, rt: 0.050, rb: 0.060 },
-    { z: q(1.200), xc: 0.448, w: 0.150, wTop: 0.138, top: 0.594, bot: 0.405, rt: 0.056, rb: 0.080 },
-    { z: q(1.450), xc: 0.462, w: 0.185, wTop: 0.165, top: 0.606, bot: 0.360, rt: 0.068, rb: 0.110 },
-    { z: q(1.600), xc: 0.478, w: 0.215, wTop: 0.188, top: 0.620, bot: 0.300, rt: 0.080, rb: 0.140 },
-    { z: q(1.900), xc: 0.478, w: 0.238, wTop: 0.205, top: 0.604, bot: 0.220, rt: 0.100, rb: 0.160 },
-    { z: q(2.300), xc: 0.440, w: 0.228, wTop: 0.190, top: 0.552, bot: 0.180, rt: 0.100, rb: 0.140 },
-    { z: q(2.700), xc: 0.380, w: 0.200, wTop: 0.160, top: 0.470, bot: 0.160, rt: 0.090, rb: 0.100 },
-    { z: q(3.050), xc: 0.300, w: 0.150, wTop: 0.110, top: 0.380, bot: 0.150, rt: 0.070, rb: 0.060 },
-    { z: q(3.350), xc: 0.220, w: 0.100, wTop: 0.070, top: 0.312, bot: 0.150, rt: 0.050, rb: 0.040 },
+    { z: q(1.200), xc: 0.448, w: 0.150, wTop: 0.138, top: 0.594, bot: 0.410, rt: 0.056, rb: 0.060 },
+    { z: q(1.450), xc: 0.462, w: 0.185, wTop: 0.165, top: 0.606, bot: 0.332, rt: 0.068, rb: 0.060 },
+    { z: q(1.600), xc: 0.478, w: 0.215, wTop: 0.188, top: 0.620, bot: 0.308, rt: 0.080, rb: 0.062 },
+    { z: q(1.900), xc: 0.478, w: 0.238, wTop: 0.205, top: 0.604, bot: 0.280, rt: 0.100, rb: 0.070 },
+    { z: q(2.300), xc: 0.440, w: 0.228, wTop: 0.190, top: 0.552, bot: 0.255, rt: 0.100, rb: 0.068 },
+    { z: q(2.700), xc: 0.380, w: 0.200, wTop: 0.160, top: 0.470, bot: 0.222, rt: 0.090, rb: 0.060 },
+    { z: q(3.050), xc: 0.300, w: 0.150, wTop: 0.110, top: 0.380, bot: 0.198, rt: 0.070, rb: 0.050 },
+    { z: q(3.350), xc: 0.220, w: 0.100, wTop: 0.070, top: 0.312, bot: 0.178, rt: 0.050, rb: 0.040 },
   ];
   for (const side of [1, -1]) {
     const nm = side > 0 ? 'sidepodR' : 'sidepodL';
@@ -449,8 +478,8 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     }
     // cooling louvres / exit on the engine cover side (dark slots)
     for (let k = 0; k < 4; k++) {
-      const lg = new THREE.BoxGeometry(0.008, 0.012, 0.09);
-      lg.translate(side * 0.205, 0.64 - k * 0.022, q(2.62 + k * 0.03));
+      const lg = new THREE.BoxGeometry(0.008, 0.05, 0.042);
+      lg.translate(side * (0.3255 - k * 0.0015), 0.665, q(2.31 + k * 0.062));
       add(g, lg, M.inlet, nm + 'Louvre', { shadow: false });
     }
   }
@@ -458,15 +487,19 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
   // =============================================================================================
   // COCKPIT SHOULDERS behind the halo feet: rounded ridges that carry on past the airbox and
   // ease down into the sidepod tops (2024 side reference: the tubular shoulder above ROKT that
-  // runs back along the airbox flank and catches a long highlight)
+  // runs back along the airbox flank and catches a long highlight). Behind the sidepods it is the
+  // engine cover's flat side panel (Red Bull, HONDA, the louvres) under a crease at ~0.75 m that
+  // stays almost level back to the rear wheels, where it fades into the coke-bottle waist.
   {
     const SH = [
       { z: q(1.790), xc: 0.262, w: 0.064, wTop: 0.056, top: 0.760, bot: 0.540, rt: 0.052, rb: 0.020 },
-      { z: q(1.950), xc: 0.268, w: 0.062, wTop: 0.054, top: 0.762, bot: 0.540, rt: 0.052, rb: 0.020 },
-      { z: q(2.150), xc: 0.272, w: 0.058, wTop: 0.050, top: 0.742, bot: 0.520, rt: 0.048, rb: 0.020 },
-      { z: q(2.350), xc: 0.270, w: 0.052, wTop: 0.044, top: 0.705, bot: 0.500, rt: 0.042, rb: 0.020 },
-      { z: q(2.550), xc: 0.262, w: 0.044, wTop: 0.036, top: 0.655, bot: 0.480, rt: 0.034, rb: 0.018 },
-      { z: q(2.700), xc: 0.250, w: 0.034, wTop: 0.026, top: 0.600, bot: 0.470, rt: 0.024, rb: 0.016 },
+      { z: q(1.950), xc: 0.268, w: 0.062, wTop: 0.054, top: 0.762, bot: 0.520, rt: 0.052, rb: 0.020 },
+      { z: q(2.150), xc: 0.272, w: 0.058, wTop: 0.050, top: 0.758, bot: 0.480, rt: 0.048, rb: 0.020 },
+      { z: q(2.350), xc: 0.272, w: 0.054, wTop: 0.046, top: 0.755, bot: 0.460, rt: 0.044, rb: 0.020 },
+      { z: q(2.600), xc: 0.266, w: 0.050, wTop: 0.042, top: 0.752, bot: 0.450, rt: 0.040, rb: 0.020 },
+      { z: q(2.850), xc: 0.246, w: 0.046, wTop: 0.038, top: 0.748, bot: 0.450, rt: 0.036, rb: 0.018 },
+      { z: q(3.050), xc: 0.212, w: 0.038, wTop: 0.030, top: 0.738, bot: 0.460, rt: 0.030, rb: 0.016 },
+      { z: q(3.250), xc: 0.160, w: 0.030, wTop: 0.022, top: 0.722, bot: 0.480, rt: 0.022, rb: 0.014 },
     ];
     for (const side of [1, -1]) {
       const secs = [];
@@ -625,55 +658,62 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     return g;
   };
-  // element definitions: chord, LE offset (behind fwLE), base height, aoa, height rise outboard
-  const FW_ELEMS = [
-    { chord: 0.400, dz: 0.000, y: 0.082, aoa: 5, rise: 0.000, th: 0.10 },
-    { chord: 0.205, dz: 0.315, y: 0.138, aoa: 21, rise: 0.022, th: 0.09 },
-    { chord: 0.160, dz: 0.455, y: 0.208, aoa: 34, rise: 0.040, th: 0.08 },
-    { chord: 0.135, dz: 0.552, y: 0.282, aoa: 47, rise: 0.055, th: 0.08 },
-  ];
-  const fwStations = (el, x0, x1, side) => {
-    const xsAll = [0.12, 0.22, 0.34, 0.45, 0.58, 0.72, 0.84, EP - 0.045, EP - 0.018, EP - 0.004];
+  // 2024 photos (Zandvoort front, Austria side, Shanghai 3/4): a long, nearly flat mainplane and
+  // three short flaps stacked tight behind it, each leading edge tucked just above and ahead of
+  // the trailing edge before it (the slot gaps); the flaps steepen outboard and the stack sweeps
+  // up its last 0.12 m into the top of a tall endplate with a raked leading edge. Seen from the
+  // front the stack stands ~0.22 m high beside the nose and ~0.36 m before the tip curl.
+  const FW_CH = [0.42, 0.165, 0.135, 0.115], FW_TH = [0.085, 0.075, 0.07, 0.065];
+  const FW_AOA_IN = [2, 9, 16, 24], FW_AOA_OUT = [6, 20, 32, 44];
+  const fwStack = (ax) => {
+    const t = Math.min(1, Math.max(0, (ax - 0.12) / (EP - 0.12))), sm = t * t * (3 - 2 * t);
+    const curl = Math.max(0, (ax - (EP - 0.12)) / 0.12);
+    let y = 0.074 + 0.012 * sm, z = fwLE + 0.03 * (1 - t) + 0.185 * t * t;
+    const out = [];
+    for (let e = 0; e < 4; e++) {
+      const aoa = FW_AOA_IN[e] + (FW_AOA_OUT[e] - FW_AOA_IN[e]) * sm + (e ? 8 * curl : 0);
+      const chord = FW_CH[e] * (e ? 1 - 0.12 * curl : 1);
+      out.push({ y, z, chord, aoa, roll: e ? 50 * curl * curl : 0 });
+      const a = aoa * Math.PI / 180;
+      z += chord * Math.cos(a) - 0.026;                       // overlap with the next element
+      y += chord * Math.sin(a) + 0.010 + 0.025 * curl * curl; // slot gap; tips climb the endplate
+    }
+    return out;
+  };
+  const fwStations = (ei, x0, x1, side) => {
+    const xsAll = [0.12, 0.22, 0.34, 0.45, 0.57, 0.68, EP - 0.15, EP - 0.10, EP - 0.065, EP - 0.035, EP - 0.014, EP - 0.004];
     const st = [];
     for (const ax of xsAll) {
       if (ax < x0 - 1e-6 || ax > x1 + 1e-6) continue;
-      const t = (ax - 0.12) / (EP - 0.12);
-      const curl = Math.max(0, (ax - (EP - 0.06)) / 0.06);    // tip curls up into the endplate
-      const sweepBack = 0.04 * t * t;
-      st.push({
-        x: side * ax,
-        y: el.y + el.rise * Math.min(1, t * 1.6) + 0.04 * curl * curl,
-        z: fwLE + el.dz + sweepBack + (el === FW_ELEMS[0] ? 0.03 * (1 - t) : 0),
-        chord: el.chord * (1 - 0.18 * curl),
-        aoa: el.aoa + 6 * curl,
-        roll: -side * 55 * curl * curl,
-        thick: 1,
-      });
+      const e = fwStack(ax)[ei];
+      st.push({ x: side * ax, y: e.y, z: e.z, chord: e.chord, aoa: e.aoa, roll: -side * e.roll, thick: 1 });
     }
     return st;
   };
   const elemColor = (ei) => (x, y, z) => {
-    // exposed carbon elements (2024): glossy black weave under clear coat
-    return 0x16161a;
+    // 2024 photos: the elements read satin navy-black like the body, not glossy bare carbon
+    return 0x161a2a;
   };
   for (const side of [1, -1]) {
     const nm = side > 0 ? 'fwR' : 'fwL';
     const g = group(fwRoot, nm); parts[nm] = g;
     const inner = group(g, nm + 'Inner'), outer = group(g, nm + 'Outer');
-    FW_ELEMS.forEach((el, ei) => {
-      const a = wingColor(wingElement(fwStations(el, 0.12, 0.45, side), { thickness: el.th, camber: 0.07 }), elemColor(ei));
-      const b = wingColor(wingElement(fwStations(el, 0.45, EP, side), { thickness: el.th, camber: 0.07 }), elemColor(ei));
+    FW_CH.forEach((ch, ei) => {
+      const a = wingColor(wingElement(fwStations(ei, 0.12, 0.45, side), { thickness: FW_TH[ei], camber: 0.07 }), elemColor(ei));
+      const b = wingColor(wingElement(fwStations(ei, 0.45, EP, side), { thickness: FW_TH[ei], camber: 0.07 }), elemColor(ei));
       add(inner, a, M.wing, `${nm}E${ei}in`);
       add(outer, b, M.wing, `${nm}E${ei}out`);
     });
-    // endplate: side profile with a raised rear section, slight inward lean at the top
+    // endplate (2024 photos): a low foot along the mainplane tip, then a tall navy plate at the
+    // rear of the wing, its leading edge raked back to the top; the flap tips run into it
     const s = new THREE.Shape();
-    s.moveTo(fwLE + 0.02, 0.040);
-    s.lineTo(fwLE + 0.05, 0.105);
-    s.bezierCurveTo(fwLE + 0.20, 0.15, fwLE + 0.38, 0.24, fwLE + 0.56, 0.355);
-    s.lineTo(fwLE + 0.69, 0.395);
-    s.bezierCurveTo(fwLE + 0.725, 0.33, fwLE + 0.73, 0.20, fwLE + 0.69, 0.09);
-    s.lineTo(fwLE + 0.60, 0.040);
+    s.moveTo(fwLE + 0.17, 0.034);
+    s.lineTo(fwLE + 0.18, 0.075);
+    s.lineTo(fwLE + 0.42, 0.086);
+    s.bezierCurveTo(fwLE + 0.52, 0.20, fwLE + 0.60, 0.36, fwLE + 0.68, 0.462);
+    s.lineTo(fwLE + 0.90, 0.476);
+    s.bezierCurveTo(fwLE + 0.925, 0.40, fwLE + 0.932, 0.22, fwLE + 0.915, 0.09);
+    s.lineTo(fwLE + 0.87, 0.034);
     s.closePath();
     const eg = new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: false, curveSegments: 12 });
     eg.rotateY(-Math.PI / 2);   // shape x -> z (negated), shape y -> y, depth -> x
@@ -685,19 +725,19 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
       pa.setXYZ(i, side * (EP - 0.012 + xx * -1) - side * 0.03 * Math.max(0, yy - 0.2), yy, zz);
     }
     eg.computeVertexNormals();
-    wingColor(eg, () => 0x16161a);
+    wingColor(eg, () => NAVY);              // painted, not bare carbon
     add(outer, eg, M.wing, nm + 'Endplate');
     // footplate
-    const fp = new THREE.BoxGeometry(0.11, 0.008, 0.62); fp.translate(side * (EP - 0.06), 0.045, fwLE + 0.33);
+    const fp = new THREE.BoxGeometry(0.11, 0.008, 0.70); fp.translate(side * (EP - 0.06), 0.040, fwLE + 0.53);
     add(outer, boxUV(fp), M.carbon, nm + 'Foot');
   }
   // central neutral section under the nose (mainplane centre)
   {
     const st = [];
-    for (const x of [-0.13, -0.06, 0, 0.06, 0.13]) st.push({ x, y: 0.105, z: fwLE + 0.045, chord: 0.36, aoa: 3 });
-    add(fwRoot, wingColor(wingElement(st, { thickness: 0.11, camber: 0.04 }), () => 0x1d1d22), M.wing, 'fwCentre');
+    for (const x of [-0.13, -0.06, 0, 0.06, 0.13]) st.push({ x, y: 0.076, z: fwLE + 0.03, chord: 0.42, aoa: 2 });
+    add(fwRoot, wingColor(wingElement(st, { thickness: 0.09, camber: 0.04 }), () => 0x1d1d22), M.wing, 'fwCentre');
     // nose pylons/mounts onto the wing
-    for (const sx of [-1, 1]) add(fwRoot, strut([sx * 0.05, 0.13, fwLE + 0.20], [sx * 0.05, 0.19, fwLE + 0.27], 0.12, 0.012), M.carbon, 'fwMount');
+    for (const sx of [-1, 1]) add(fwRoot, strut([sx * 0.05, 0.095, fwLE + 0.20], [sx * 0.05, 0.19, fwLE + 0.27], 0.12, 0.012), M.carbon, 'fwMount');
   }
   // nose and wing go together when the nose breaks
   noseGroup.add(fwRoot); // front wing hangs off the nose
@@ -747,7 +787,12 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     const eg = new THREE.ExtrudeGeometry(s, { depth: 0.011, bevelEnabled: false, curveSegments: 14 });
     eg.rotateY(-Math.PI / 2);
     const pa = eg.attributes.position;
-    for (let i = 0; i < pa.count; i++) pa.setX(i, side * (RWX + 0.006 - pa.getX(i) * -1));
+    for (let i = 0; i < pa.count; i++) {
+      // the lower half bends inboard towards the beam wing (2024 front photos: the endplates
+      // read as curved arms, not flat slabs)
+      const b = Math.max(0, Math.min(1, (0.60 - pa.getY(i)) / 0.26)), bend = 0.045 * b * b * (3 - 2 * b);
+      pa.setX(i, side * (RWX + 0.006 - pa.getX(i) * -1 - bend));
+    }
     // planar UV for the Mobil 1 texture from (z, y)
     const uv = new Float32Array(pa.count * 2);
     for (let i = 0; i < pa.count; i++) {
@@ -768,7 +813,7 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
   }
   // beam wing (two elements)
   for (const [chord, z, y, aoa, nm] of [[0.15, Z.RA + 0.40, 0.300, 8, 'beamLower'], [0.125, Z.RA + 0.515, 0.352, 26, 'beamUpper']]) {
-    const st = [-0.47, -0.3, -0.1, 0.1, 0.3, 0.47].map(x => ({ x, y: y + 0.01 * (1 - (x / 0.47) ** 2), z, chord, aoa }));
+    const st = [-0.455, -0.3, -0.1, 0.1, 0.3, 0.455].map(x => ({ x, y: y + 0.01 * (1 - (x / 0.455) ** 2), z, chord, aoa }));
     add(rwRoot, wingColor(wingElement(st, { thickness: 0.1, camber: 0.07 }), () => 0x1c1c21), M.wing, nm);
   }
 
@@ -1152,11 +1197,12 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
       // ROKT on the cockpit wall under the shoulder, behind the halo leg (1.57-1.78 m)
       decal(['tub'], { proj: 'side', side, center: [q(1.675), 0.640], size: [0.218, 0.050], normalMin: 0.3 }, drawRokt, 3200);
       // Red Bull (bold red wordmark) on the engine cover side
-      decal(['engineCover', 'sidepodRBody', 'sidepodLBody'], { proj: 'side', side, center: [q(2.53), 0.56], size: [0.60, 0.125], normalMin: 0.55 },
-        (c, w, h) => fitText(c, w, h, 'Red Bull', { color: '#d8202e', weight: 900, stretch: 0.92, letter: -0.01, pad: 0.03 }));
+      // (on the shoulder's flat side panel; 0.53 m long, ~0.12 m caps as on the 2024 side photo)
+      decal(['engineCover', 'shoulderR', 'shoulderL'], { proj: 'side', side, center: [q(2.58), 0.54], size: [0.62, 0.19], normalMin: 0.3 },
+        (c, w, h) => fitText(c, w, h, 'Red Bull', { color: '#d8202e', weight: 900, stretch: 0.80, letter: -0.01, pad: 0.04 }));
       // HONDA towards the rear of the engine cover
-      decal(['engineCover', 'sidepodRBody', 'sidepodLBody'], { proj: 'side', side, center: [q(3.14), 0.58], size: [0.38, 0.05], normalMin: 0.45 },
-        (c, w, h) => fitText(c, w, h, 'HONDA', { color: W, weight: 900, stretch: 1.5, letter: 0.10 }));
+      decal(['engineCover', 'shoulderR', 'shoulderL'], { proj: 'side', side, center: [q(3.20), 0.58], size: [0.42, 0.07], normalMin: 0.3 },
+        (c, w, h) => fitText(c, w, h, 'HONDA', { color: W, weight: 900, stretch: 1.5, letter: 0.10, pad: 0.03 }));
       // RAUCH badge (0.33 x 0.126 m) on the floor body's leading carbon wall
       decal(['floorBodyR', 'floorBodyL'], { proj: 'side', side, center: [q(0.727), 0.106], size: [0.33, 0.126], normalMin: 0.45 }, drawRauch, 2400);
     }
@@ -1171,12 +1217,20 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
     // front wing (exposed carbon): red "Red Bull" across the planes - "Red" on the right half,
     // "Bull" on the left, read from the front - and white Bybit on the upper flaps
     const fwT = (side, els = [0]) => els.flatMap((e) => [`${side}E${e}in`, `${side}E${e}out`]);
-    decal(fwT('fwR'), { basis: FRONT_TOP, center3: [0.50, 0, Z.fwLE + 0.20], size: [0.56, 0.30], normalMin: 0.3 },
+    decal(fwT('fwR'), { basis: FRONT_TOP, center3: [0.50, 0, Z.fwLE + 0.24], size: [0.56, 0.30], normalMin: 0.3 },
       (c, w, h) => fitText(c, w, h, 'Red', { color: '#d8202e', weight: 900, stretch: 0.95 }), 1400);
-    decal(fwT('fwL'), { basis: FRONT_TOP, center3: [-0.50, 0, Z.fwLE + 0.20], size: [0.56, 0.30], normalMin: 0.3 },
+    decal(fwT('fwL'), { basis: FRONT_TOP, center3: [-0.50, 0, Z.fwLE + 0.24], size: [0.56, 0.30], normalMin: 0.3 },
       (c, w, h) => fitText(c, w, h, 'Bull', { color: '#d8202e', weight: 900, stretch: 0.95 }), 1400);
+    // (projected along the flaps' up-and-forward facing normal, so it reads from the front and
+    // from above as on the car; centred 0.58 m out, where the photos place it)
+    const FLAP = { X: [-1, 0, 0], Y: [0, 0.6, 0.8], N: [0, 0.8, -0.6] };
     for (const sx of [1, -1]) {
-      decal(fwT(sx > 0 ? 'fwR' : 'fwL', [2]), { basis: FRONT_TOP, center3: [sx * 0.40, 0, Z.fwLE + 0.515], size: [0.36, 0.10], normalMin: 0.3 }, drawBybitDecal, 2000);
+      decal(fwT(sx > 0 ? 'fwR' : 'fwL', [2, 3]), { basis: FLAP, center3: [sx * 0.58, 0.236, Z.fwLE + 0.705], size: [0.40, 0.20], normalMin: 0.3 }, drawBybitDecal, 2000);
+      // endplates: Esso on the outer face (upper rear), Claro on the inner face
+      const ep = sx > 0 ? 'fwREndplate' : 'fwLEndplate';
+      decal([ep], { proj: 'side', side: sx, center: [Z.fwLE + 0.79, 0.30], size: [0.19, 0.095], normalMin: 0.5 }, drawEsso, 2600);
+      decal([ep], { proj: 'side', side: -sx, center: [Z.fwLE + 0.79, 0.385], size: [0.22, 0.07], normalMin: 0.5 },
+        (c, w, h) => fitText(c, w, h, 'Claro-', { color: W, weight: 600, stretch: 1.0, letter: -0.01, family: 'Helvetica Neue, Helvetica, Arial, sans-serif' }), 2600);
     }
     // RB20 cooling gulleys: long recessed channels along the tops of the sidepods beside the
     // engine cover (rendered as shaded channels: dark floor, soft edges)
@@ -1193,7 +1247,7 @@ export function createCar({ quality = 'high', debugColors = false } = {}) {
         }, 900, { roughness: 0.8 });
     }
     // rear wing upper flap: large Bybit on its forward-facing (upper) surface, read from the front
-    decal(['rwFlap'], { basis: { X: [-1, 0, 0], Y: [0, 0.8, 0.6], N: [0, 0.6, -0.8] }, center3: [0, 0.86, Z.RA + 0.53], size: [0.80, 0.14], normalMin: 0.2 }, drawBybitDecal, 1600);
+    decal(['rwFlap'], { basis: { X: [-1, 0, 0], Y: [0, 0.62, 0.78], N: [0, 0.78, -0.62] }, center3: [0, 0.884, Z.RA + 0.548], size: [0.92, 0.215], normalMin: 0.2 }, drawBybitDecal, 1500);
 
     // ---- build: one atlas for every artwork (identical artworks shared), pieces merged per part
     {

@@ -36,10 +36,11 @@ were found; those values are photo measurements or estimates and are marked as s
 | Rim | 18 in (0.457) | P | Sidewall height 0.131 |
 | Loaded radius | 0.352 | E | ~8 mm static deflection |
 | Nose tip ahead of the front axle | 1.270 | M | |
-| Nose tip height (centre) | 0.215 | M | |
+| Nose tip height (centre) | 0.200 | M | Top 0.258 / underside 0.140; 0.156 wide at the tip, 0.196 at 1.215, 0.25 at 1.0, 0.30 at 0.7 m ahead of the axle (front photos) |
 | Chassis top at the front axle | 0.505 | M | |
 | Front-wing span (endplate outer faces) | 1.860 | E | Regulatory bound 2.000 (R) |
-| Front-wing elements | 4 | R | Main plane + 3 flaps; Monaco flap angles 21° / 34° / 47° (E) |
+| Front-wing elements | 4 | R | Main plane + 3 flaps, chords 0.42 / 0.165 / 0.135 / 0.115; incidence 2 / 9 / 16 / 24° inboard rising to 6 / 20 / 32 / 44° outboard, the tips swept 0.185 m back and curled up into the endplate (M, front photos) |
+| Front-wing endplate | 0.76 × 0.48 | M | Navy, from 0.17 to 0.93 m behind the wing's leading edge, top 0.46–0.48 m; 0.70 m footplate |
 | Floor width (widest) | 1.800 | E | Narrows to ±0.60 ahead of the rear tyres |
 | Ride height front / rear (static, Monaco) | 0.030 / 0.060 | E | |
 | Cockpit opening, front / rear edge behind the front axle | 1.050 / 1.840 | M | |
@@ -48,10 +49,13 @@ were found; those values are photo measurements or estimates and are marked as s
 | Halo hoop front (centre line) behind the front axle | 0.968 | M | Top surface 0.865 above ground; centre line falls ~9 cm to the feet |
 | Halo feet behind the front axle / half width | 1.775 / 0.300 | M / E | Legs run into the cockpit shoulders; widest 0.392 beside the helmet |
 | Halo fairing section | 60 × 47 mm rails | M | 63 × 50 front corners, 69 × 54 legs, short fillet (to ~100 × 73) into the shoulders; photo rails project 40–49 px at 833 px/m |
-| Cockpit shoulders (top) | 0.740–0.760 | M | 1.60–1.78 m behind the axle; rounded ridge continuing past the airbox (to 0.66 at 2.55 m) |
+| Cockpit shoulders (top) | 0.740–0.760 | M | 1.60–1.78 m behind the axle; continues past the airbox as the engine cover's crease, level at 0.75 to 2.85 m, 0.72 at 3.25 m, over a flat side panel down to ~0.45 m |
 | Chassis side top ahead of the cockpit | 0.612 / 0.638 | M | At 0.6 / 0.9 m behind the axle; near-vertical sides (BYBIT face) |
 | Airbox inlet (roll hoop front) behind the front axle | 1.790 | M | |
-| Airbox / roll-hoop top | 0.950 | R / M | Height limit 950 mm, matches the photos |
+| Airbox / roll-hoop top | 0.952 | R / M | Height limit 950 mm above the reference plane (which is ~30–60 mm above the ground), matches the photos |
+| Engine-cover top | 0.955 → 0.735 | M | ~0.955 from the airbox back to 2.5 m, then 0.895 / 0.825 / 0.770 / 0.735 at 2.7 / 2.85 / 3.0 / 3.2 m, 0.66 at the rear axle (orange outline on the Austria side photo, per column) |
+| T-cam housing | 0.24 × 0.16 | M | Black block on the airbox, 1.90–2.06 m behind the axle, T-bar top 1.06 m |
+| Airbox 'ears' | 0.22 m long | M | Carbon teardrops on the roll-hoop flanks, 1.97–2.19 m, 0.905 m high |
 | **T-cam lens** behind the front axle / height | **1.885 / 0.985** | M | Default camera position |
 | Sidepod inlet behind the front axle | 1.000 | M | Narrow letterbox slot under an overbite, just behind the mirrors; full width by ~1.6 m; deep undercut (2024 side photo) |
 | Rear-wing top | 0.950 | R / M | Monaco wing at the height limit |
@@ -111,6 +115,39 @@ RAUCH 0.33 × 0.126 m centred 0.73 m on the floor body's leading wall.
 ORACLE lettering in linear light (the white close to clipping); the paint was set to about
 twice that (`#131b37`), a very dark blue whose navy reads mostly through the sky sheen of its
 clear coat.
+
+## 2024 photo pass 2 (v1.12): front wing, nose, engine cover, livery
+
+The front and three-quarter photos from Zandvoort (references below) and the Austria side photo
+were compared with renders in the same camera (`az`/`el` matched, the side view aligned on the two
+wheel centres with a similarity transform; heights read with a projected ruler at the panel's
+depth, so the 11° elevation does not bias them). Changes:
+
+* **Front wing.** Four elements stacked per station instead of fixed profiles: shallow inboard,
+  steep outboard, the tips swept back and curled into the endplate; the endplate is painted navy
+  and sits over the rear of the wing (it had been over the front). Bybit spans the two upper
+  flaps, Esso (white oval) is on the endplate's outer face and Claro on its inner face.
+* **Nose.** Narrower, lower tip (table above); the yellow side field reaches back to 0.06 m ahead
+  of the axle at the top, orange at the very tip, the red bull 0.62 m long further forward.
+  A fold in `chassisSection` (`js/geom.js`) that drew a dark seam down narrow sections such as
+  the nose top is fixed.
+* **Engine cover.** The photo's top line stays at ~0.955 m behind the airbox to 2.5 m and only
+  then falls; the model fell from 2.2 m and was up to 0.12 m low at the rear. The cockpit
+  shoulder now continues as the cover's crease at 0.75 m back to the rear wheels over a flat
+  side panel, which carries the four louvres, **Red Bull** (0.53 m long, ~0.12 m capitals,
+  centred 2.58 m / 0.54 m) and **HONDA** (0.38 m, centred 3.20 m / 0.58 m) — both had been
+  cut short where the old shoulder ended. T-cam housing and airbox 'ears' as in the table.
+* **Engine-cover livery.** Orange above a level line at 0.758 m — the photo's orange ends at
+  0.75–0.76 m all along — with the red charging bull (head low at 2.10 m, back along the top,
+  tail at 3.08 m) outlined and streaked in yellow; the top deck is orange to 3.0 m, navy over the
+  exit. (The previous bull sat mostly ahead of the airbox and was barely visible.)
+* **Materials.** The wings read satin navy-black on every photo, not glossy bare carbon
+  (`#161a2a`, roughness 0.55, clear coat 0.35); the floor plate, fences and bib are near-black and
+  the floor body darker, so the floor no longer shows as a light grey sheet from above; the halo
+  is darker (`#141519`).
+
+Cost: the car stays at **131 draw calls and 53 materials**; triangles 101,918 → 106,782
+(+4.8 %, mostly the denser front-wing stations). The T-cam lens keeps its measured position.
 
 ## Validation views
 
@@ -178,15 +215,16 @@ above the halo); reductions apply to scenery, fences, shadows and resolution.
 Each material class answers sunlight differently (and the outdoor / tunnel environment maps in
 `js/envmap.js` give them something real to reflect): **satin navy paint** (#16213f, roughness
 0.52, broad soft sheen; sampled sun-lit sidepod in the Austria photo ≈ sRGB 33/32/30, the model
-renders ≈ L* 11), **exposed carbon** (front and rear wings, suspension, floor details: dark
+renders ≈ L* 11), **exposed carbon** (suspension, floor and diffuser details: dark
 weave under a hard clear coat, roughness 0.40 + clear coat 1.0 / 0.07 → sharp sky reflections;
 the weave normal is subtle, 0.16, so it reads as carbon at driving distance without a busy
 pattern), a **matte carbon floor** (roughness 0.80), the **satin-black halo**, **rubber**
 (roughness map, no sheen except at grazing angles) and **metal** (titanium 0.95 metalness,
-black-anodised wheel nut). Livery: yellow-to-orange nose tip; the airbox / engine-cover
-yellow → orange → red field whose lower edge sweeps from 0.80 m at the airbox down to 0.60 m
-at the rear (Austria side photo), with the red bull; the navy field below carries the red
-"Red Bull" wordmark; the sidepod undercut is a dark recess. The driver's helmet is a generic
+black-anodised wheel nut). Since v1.12 the wing elements are satin navy-black paint rather than
+glossy carbon (see the photo pass above). Livery: yellow nose with an orange tip and the red
+bull; the airbox / engine-cover orange field above the level shoulder crease (0.758 m) with the
+red charging bull outlined in yellow; the navy side panel below carries the red "Red Bull"
+wordmark and HONDA; the sidepod undercut is a dark recess. The driver's helmet is a generic
 design.
 
 **Sponsor wordmarks** are conformal decals (`js/decals.js`): each artwork is drawn at
@@ -282,3 +320,8 @@ the Monaco high-downforce rear wing follows the earlier dimension sheet.
   https://commons.wikimedia.org/wiki/File:Max_Verstappen_in_the_RB20.jpg
 * Garage front view (nose, front wing): "2024-08-25 … Großer Preis der Niederlande 2024 STP 3630",
   Steffen Prößdorf - https://commons.wikimedia.org/wiki/File:2024-08-25_Motorsport,_Formel_1,_Gro%C3%9Fer_Preis_der_Niederlande_2024_STP_3630_by_Stepro.jpg
+* On-track front views (front wing elements and endplates, nose width, T-bar): "… STP 3925" and
+  "… STP 3952", Steffen Prößdorf - https://commons.wikimedia.org/wiki/File:2024-08-25_Motorsport,_Formel_1,_Gro%C3%9Fer_Preis_der_Niederlande_2024_STP_3925_by_Stepro.jpg ,
+  https://commons.wikimedia.org/wiki/File:2024-08-25_Motorsport,_Formel_1,_Gro%C3%9Fer_Preis_der_Niederlande_2024_STP_3952_by_Stepro.jpg
+* Front three-quarter (engine-cover livery, floor, wing finish): "… STP 3804", Steffen Prößdorf -
+  https://commons.wikimedia.org/wiki/File:2024-08-25_Motorsport,_Formel_1,_Gro%C3%9Fer_Preis_der_Niederlande_2024_STP_3804_by_Stepro.jpg
