@@ -3,7 +3,7 @@
    The whole app is cached when the worker installs, so the game starts offline from the first
    visit on, and right after an update too (the previous version's cache is deleted then); the
    list must name every file the game loads (tools/offline-test.mjs checks it against js/). */
-const VERSION = 'v1.11.0';
+const VERSION = 'v1.12.0';
 const CACHE = 'monaco-tt-' + VERSION;
 const APP = [
   './js/audio.js', './js/autopilot.js', './js/bench.js', './js/cameras.js', './js/carenv.js',

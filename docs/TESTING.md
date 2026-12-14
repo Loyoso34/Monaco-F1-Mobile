@@ -1,5 +1,33 @@
 # Testing report
 
+## 2026 car pass: the RB20 against 2024 photos (v1.12.0)
+
+Same environment (Chromium, software WebGL; **no phone, no GPU**). The model was compared with
+2024 photos in the same camera. For the Austria side photo, the render is aligned on the two
+wheel centres and heights are read with a ruler projected at each panel's depth. For the
+Zandvoort front and three-quarter photos, the views were matched by eye. What changed, and the
+measured values, are in [CAR_DIMENSIONS.md](CAR_DIMENSIONS.md#2024-photo-pass-2-v112-front-wing-nose-engine-cover-livery):
+
+* front wing;
+* nose;
+* the engine-cover hump and its crease;
+* the T-cam block and the airbox 'ears';
+* the engine-cover livery;
+* the wing and floor finishes.
+
+**Checks on the result:**
+
+| Check | Result |
+|---|---|
+| Wordmarks | Red Bull and HONDA are now whole and the photo's size. Before, both were cut short where the old shoulder ended (raycast along the side: the surface stepped from 0.28 to 0.15 m in at 2.7 m behind the axle) |
+| Engine-cover outline | Within ~2 cm of the photo's orange outline from the airbox to 3.2 m behind the axle. It had been up to 12 cm low |
+| Car cost | **131 draw calls and 53 materials, unchanged**. Triangles 101,918 → 106,782 (+4.8 %) |
+| Materials (`tools/material-check.mjs`) | All distinguishable in sun, shade and the tunnel. The first darker halo, with less clear coat, failed against the tyres in shade (ΔE 2.2): it went back to its full clear-coat sheen on the darker base (ΔE 3.5 in shade, 14.1 in sun, 10.0 in the tunnel) |
+| Decal shimmer | Passes in sun, shade and the tunnel, unchanged (game 0.0231 / 0.0493 / 0.0292 / 0.0160) |
+| Smoke test (iPhone) | Ready in 9.2 s, driving, no console errors |
+| Hitch test (`tools/hitch-test.mjs`: Drive tap, Portier → through the tunnel, Restart, menu, Drive again; cockpit and chase cameras) | **0 shader programs compiled** after loading in either camera (94 programs at the start and the end, as before). Worst frames, cockpit: 34.9 ms on the Drive tap (a single frame; p95 10.5 ms, and earlier runs of the same tap ranged 11–30 ms), 15.9 ms round the lap and at the tunnel entry, 10.7 ms at the exit. Chase: 14.5 ms on the Drive tap, 14.9 ms round the lap, 13.3 ms at the tunnel entry |
+| T-cam | Lens position unchanged (1.885 m / 0.985 m). The housing is hidden in that view, as before |
+
 ## 2026 polish 4: track limits as in F1, the test driver's lap, the HUD on every phone (v1.11.0)
 
 Same environment (Chromium emulating phones and tablets, software WebGL; **no phone, no GPU**).
