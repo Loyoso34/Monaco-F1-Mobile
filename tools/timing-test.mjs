@@ -1,10 +1,13 @@
 // Lap timing without a browser: a synthetic car driven round the real track at known speeds,
 // sampled at different frame rates (steady 120/60/30/24 fps and an irregular 15-120 fps), must
 // get the exact lap and sector times whatever the frame rate; sector ratings (purple / green /
-// yellow / invalid), stored best sectors and the ideal lap are checked on chosen laps.
+// yellow / invalid), stored best sectors and the ideal lap are checked on chosen laps; the test
+// driver's lap (js/refdriver.js) is the reference of a first lap, until the player has one.
 //   node tools/timing-test.mjs
 import { buildTrack } from '../js/track-core.js';
-import { Timing } from '../js/timing.js';
+import { Timing, decodeRef, GHOST_HZ, GHOST_STRIDE } from '../js/timing.js';
+import { REF } from '../js/refdriver.js';
+globalThis.atob ??= (b) => Buffer.from(b, 'base64').toString('binary');
 
 // localStorage stand-in (js/settings.js reads and writes through it)
 const store = new Map();
@@ -35,8 +38,9 @@ function timeOver(prof, u0, u1) {
 }
 
 // drive the given laps (profiles) from 40 m before the line; frame intervals from `frames`
-function drive(laps, frames, { cut = -1 } = {}) {
+function drive(laps, frames, { cut = -1, driver = null, probe = null } = {}) {
   const tm = new Timing(T);
+  if (driver) tm.setDriver(driver);
   let lap = -1, u = L - 40;                       // u: m along the lap (from the line); lap -1 = out lap
   let simTime = 0, k = 0;
   const car = { s: 0, d: 0, x: 0, y: 0, z: 0, heave: 0, yRoadPitch: 0, psi: 0, yRoadRoll: 0, vx: 0, vz: 0 };
@@ -66,6 +70,7 @@ function drive(laps, frames, { cut = -1 } = {}) {
     }
     if (lap >= laps.length) { u = Math.min(u, 5); }
     place(); tm.update(car, simTime);
+    if (probe) probe(tm, car, simTime, lap, u);
     if (tm.split && (!results.length || results[results.length - 1] !== tm.split)) results.push(tm.split);
     if (simTime > 2000) break;
   }
@@ -171,6 +176,68 @@ store.clear();
   check('its best sectors are read off the trace', tm.bestSec.every((x, i) => Math.abs(x - ex[i]) < 0.01), tm.bestSec.map((x) => x.toFixed(3)).join(' / '));
   const { splits } = drive([P, P], fps(60));
   check('the next lap is compared with it', splits.length >= 3 && splits[0].d != null && Math.abs(splits[0].d) < 0.01, `S1 split ${splits[0].d?.toFixed(4)} s (the same driving)`);
+}
+
+// 6. the test driver's lap is the reference until the player has a valid lap of their own: the
+// delta, the splits and the ghost compare a first lap with the driver's lap that starts the same
+// way (from the grid or flying, by the speed at the line); an invalid first lap keeps it; the
+// sector colours still rate the player's own sectors (a first lap is purple everywhere)
+store.clear();
+{
+  const Dp = lapProfile(62, 50, 56), Gp = lapProfile(45, 35, 40), P = lapProfile(55, 40, 48), P2 = lapProfile(57, 41, 49);
+  const n = new Timing(T).nPts, step = L / (n - 1);
+  const mk = (prof) => { const time = timeOver(prof, 0, L); return { time, splits: [timeOver(prof, 0, b1), timeOver(prof, 0, b2), time], trace: Array.from({ length: n }, (_, k) => timeOver(prof, 0, Math.min(k * step, L))), ghost: new Float32Array((Math.ceil(time * GHOST_HZ) + 1) * GHOST_STRIDE) }; };
+  const dLap = mk(Dp), other = mk(Gp), dTime = dLap.time;
+  // (the test laps cross the line at 50 m/s: flying when the split speed is below that)
+  for (const [name, drv] of [['flying', { vSplit: 40, flying: dLap, grid: other }], ['from the grid', { vSplit: 60, grid: dLap, flying: other }]]) {
+    let dErr = 0, nD = 0, early = null, ghostOk = true;
+    const probe = (tm, car, t, lap, u) => {
+      if (lap !== 0 || tm.state !== 'running' || u < 5 || u > L - 5) return;
+      const d = tm.delta(car.s, t);
+      if (d == null) { early ??= u; return; }
+      dErr = Math.max(dErr, Math.abs(d - (timeOver(P, 0, u) - timeOver(Dp, 0, u)))); nD++;
+      if (tm.refGhost() !== dLap.ghost || !tm.refIsDriver() || tm.driverLap() !== dLap) ghostOk = false;
+    };
+    store.clear();
+    const { tm, splits } = drive([P, P2], fps(60), { driver: drv, probe });
+    check(`test driver (${name} start): the live delta of a first lap is against the driver's lap that starts the same way`, nD > 1000 && early === null && dErr < 0.005, `${nD} frames, max error ${(dErr * 1000).toFixed(2)} ms (the trace's interpolation)`);
+    check(`test driver (${name} start): its ghost is the first lap's ghost`, ghostOk);
+    const expSp = [timeOver(P, 0, b1) - dLap.splits[0], timeOver(P, 0, b2) - dLap.splits[1], timeOver(P, 0, L) - dTime];
+    const spErr = Math.max(...[0, 1, 2].map((i) => Math.abs(splits[i].d - expSp[i])));
+    check(`test driver (${name} start): the first lap's splits are against its exact sector times`, spErr < 1e-6, splits.slice(0, 3).map((x) => '+' + x.d.toFixed(3)).join(' '));
+    if (name === 'flying') {
+      check('test driver: a first lap is still purple everywhere (the player\'s own sectors)', splits.slice(0, 3).map((x) => x.cls).join('') === 'ppp');
+      const expSp2 = timeOver(P2, 0, L) - timeOver(P, 0, L);
+      check('a valid lap of the player\'s own replaces it as the reference', !tm.refIsDriver() && Math.abs(splits[5].d - expSp2) < 1e-6, `line split ${splits[5].d.toFixed(3)} s against the player's lap`);
+      store.clear();
+      const r2 = drive([P, P2], fps(60), { driver: drv, cut: 0 });
+      const expSp3 = timeOver(P2, 0, L) - dTime;
+      check('an invalid first lap keeps the driver\'s lap as the reference', !r2.tm.laps[0].valid && Math.abs(r2.splits[5].d - expSp3) < 1e-6, `lap 2 line split ${r2.splits[5].d.toFixed(3)} s against the driver`);
+    }
+  }
+  const tmR = new Timing(T); tmR.setDriver({ vSplit: 40, grid: other, flying: dLap });
+  check('before the line: the grid lap after Drive / Quick Restart, the flying lap after Flying Lap', (tmR.reset(), tmR.driverLap() === other) && (tmR.reset(true), tmR.driverLap() === dLap));
+  store.clear();
+  const r3 = drive([P], fps(60));
+  check('without a driver\'s lap a first lap has no reference (as before)', r3.splits.slice(0, 3).every((x) => x.d === null));
+}
+// the shipped laps (tools/make-reference.mjs): they decode, fit this track's trace and are consistent
+store.clear();
+{
+  const R = decodeRef(REF), tm = new Timing(T);
+  tm.setDriver(R);
+  check('the shipped test driver\'s laps decode and are accepted for this track', !!R && tm.driver === R && tm.refIsDriver(), R ? `from the grid ${R.grid.time.toFixed(3)} s, flying ${R.flying.time.toFixed(3)} s, flying above ${(R.vSplit * 3.6).toFixed(0)} km/h at the line` : 'null');
+  for (const [name, l] of R ? [['from the grid', R.grid], ['flying', R.flying]] : []) {
+    const tr = l.trace;
+    let mono = true; for (let k = 1; k < tr.length; k++) if (!(tr[k] > tr[k - 1])) mono = false;
+    const at = (sb) => { const x = sb / tm.step, i = Math.floor(x); return tr[i] + (tr[i + 1] - tr[i]) * (x - i); };
+    const spOff = Math.max(Math.abs(at(b1) - l.splits[0]), Math.abs(at(b2) - l.splits[1]), Math.abs(tr[tr.length - 1] - l.time));
+    check(`${name}: ${tr.length} points rising all the way, agreeing with its sector times; its ghost covers the lap`, tr.length === tm.nPts && mono && spOff < 0.01 && l.ghost.length / GHOST_STRIDE >= l.time * GHOST_HZ, `max ${(spOff * 1000).toFixed(1)} ms, ${l.ghost.length / GHOST_STRIDE} poses`);
+  }
+  check('the flying lap is the faster one', R && R.flying.time < R.grid.time, R && `${(R.grid.time - R.flying.time).toFixed(3)} s lost from the grid`);
+  const tm2 = new Timing(T); tm2.setDriver({ ...R, grid: { ...R.grid, trace: R.grid.trace.slice(1) } });
+  check('a driver\'s lap traced for another track length is refused', tm2.driver === null && !tm2.refIsDriver());
+  check('a damaged file is refused', decodeRef({ ...REF, grid: { ...REF.grid, time: REF.grid.time + 1 } }) === null && decodeRef({ ...REF, flying: { ...REF.flying, ghost: '@@' } }) === null && decodeRef({ ...REF, vSplit: NaN }) === null && decodeRef({ trace: REF.flying.trace }) === null);
 }
 
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');

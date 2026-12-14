@@ -129,7 +129,7 @@ export class Vehicle {
     this.contact = { active: false, scrape: 0, part: null, tyre: 0 };
     this.curb = [0, 0, 0, 0];
     this.slide = 0; this.scrub = 0;
-    this.offTrack = 0;
+    this.offTrack = 0; this.offMax = 0;
     for (const w of this.wheels) { w.spin = 0; w.omega = speed / R_ROLL; w.kappa = 0; w.travel = 0; w.sd.s = s; w.sd.d = d; w.zu = 0; w.vu = 0; w.zr = 0; w.zlp = undefined; w.dFz = 0; w.onCurb = false; }
     if (!keepDamage) this.damage.reset();
     this.events.length = 0;
@@ -490,6 +490,9 @@ export class Vehicle {
       w.travel += (w.zu - 0.018 * Math.min(1, (v / 80) ** 2) - w.travel) * Math.min(1, dt * 40);
     }
     this.offTrack = off;
+    // the most wheels off at once since the frame began (js/main.js starts it each frame): the
+    // corner-cut rule sees a moment with all four off that falls between two frames
+    if (off > this.offMax) this.offMax = off;
   }
 
   _updateAttitude(dt) {

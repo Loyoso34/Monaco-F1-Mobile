@@ -1,12 +1,14 @@
 // Time trial rules: timing starts on the first FORWARD crossing of the start/finish line; a lap
 // counts only if every checkpoint was passed in order and the line is crossed forward again.
 // Reverse crossings never start or complete a lap. Cutting the Nouvelle Chicane or either
-// Swimming Pool chicane invalidates the lap immediately ("Lap invalid — corner cut."); the
-// player continues and a fresh lap starts at the next valid forward crossing.
+// Swimming Pool chicane - all four wheels beyond the kerbs, as in F1 - invalidates the lap
+// immediately ("Lap invalid — corner cut."); the player continues and a fresh lap starts at the
+// next valid forward crossing.
 // Live delta: every lap records the time it reaches each ~2.5 m of the lap; the best lap's record
 // (stored with it) is the reference, so at any point the driver sees the time gained or lost
-// against it (the last completed lap stands in until a best lap with a record exists). The
-// reference lap's exact times at the sector lines are kept with it, so the splits are exact.
+// against it (the last completed lap stands in until a best lap with a record exists, and the
+// test driver's lap, js/refdriver.js, before the player has one). The reference lap's exact
+// times at the sector lines are kept with it, so the splits are exact.
 // Ghost: every lap also records the car's pose 20 times a second of lap time; the reference
 // lap's poses are stored with it and replayed as the ghost car (js/ghost.js).
 // Sectors: the lap's three sectors (boundaries in track.sectors). Each one completed is rated
@@ -77,8 +79,10 @@ export class Timing {
     this.laps.push({ n: ++this.lapsN, time, valid, pb, sec: full ? this.secT.slice() : null, cls: full ? this.secCls.slice() : null });
     if (this.laps.length > 50) this.laps.shift();
   }
-  reset() {
+  // (flying: the car was placed at speed before the line - Flying Lap - not on the grid)
+  reset(flying = false) {
     this.state = 'out';         // 'out' (not started) | 'running'
+    this.lapFlying = flying; this.lineV = null;
     this.lapStart = 0; this.nextCp = 0; this.invalid = false; this.invalidReason = '';
     this.last = null; this.lapNo = 0; this.prevS = null; this.prevSign = 0;
     this.trace = null; this.traceN = 0; this.prevT = 0;
@@ -111,12 +115,27 @@ export class Timing {
     return [at(this.secS[0]), at(this.secS[1]), trace[trace.length - 1]];
   }
   _sectorsOf(trace) { return secOf(this._splitsOf(trace)); }
-  // the ghost of the lap the delta compares against (null: none recorded)
-  refGhost() { return this.bestTrace ? this.bestGhost : this.lastTrace ? this.lastGhost : null; }
+  // The reference lap (what the delta, the sector colours and the ghost compare against): the best
+  // lap with a record, else the last lap driven this session, else the test driver's lap
+  // (js/refdriver.js) that starts as this one did - from the grid or flying, by the speed at the
+  // line - so a first lap at Monaco already has a ghost to follow, side by side from the line.
+  setDriver(d) { this.driver = d && d.grid.trace.length === this.nPts && d.flying.trace.length === this.nPts ? d : null; }
+  // the test driver's lap this lap is compared with (before the line: the start expected)
+  driverLap() { return this.driver ? (this.lapFlying ? this.driver.flying : this.driver.grid) : null; }
+  _reference() {
+    if (this.bestTrace) return [this.bestTrace, this.bestSplits, this.bestGhost];
+    if (this.lastTrace) return [this.lastTrace, this.lastSplits, this.lastGhost];
+    const d = this.driverLap();
+    return d ? [d.trace, d.splits, d.ghost] : NO_REF;
+  }
+  // true while the test driver's lap is the reference (the player has no lap of their own yet)
+  refIsDriver() { return !this.bestTrace && !this.lastTrace && !!this.driver; }
+  // the ghost of the reference lap (null: none recorded)
+  refGhost() { return this._reference()[2]; }
 
   // time gained (< 0) or lost (> 0) at this point of the lap against the reference lap
   delta(s, simTime) {
-    const ref = this.bestTrace || this.lastTrace;
+    const ref = this._reference()[0];
     if (this.state !== 'running' || !ref) return null;
     const x = s / this.step, i = Math.floor(x);
     if (i < 0 || i + 1 >= ref.length || i > this.traceN) return null;
@@ -153,7 +172,7 @@ export class Timing {
       // the moment the car reached the line, within this frame; (the frame on the line ends the
       // lap's ghost and starts the next one's)
       const tx = pt + (simTime - pt) * Math.max(0, Math.min(1, (L - ps) / ds));
-      if (ds > 0 && vAlong > 0) { if (this.state === 'running') this.rec.add(simTime - this.lapStart, pose); this._forwardCross(tx); started = true; }
+      if (ds > 0 && vAlong > 0) { if (this.state === 'running') this.rec.add(simTime - this.lapStart, pose); this.lineV = vAlong; this._forwardCross(tx); started = true; }
       else if (ds < 0) this._reverseCross();
     }
     // sector lines (the time interpolated within the frame, as for the line)
@@ -184,12 +203,20 @@ export class Timing {
         const cp = cps[this.nextCp - 1];
         if (T.deltaS(s, cp) > 0 && T.deltaS(cp, ps) >= 0) this.nextCp--;   // backed over it
       }
-      // corner cuts
+      // corner cuts, by the F1 rule: the kerbs are track, so the lap is invalid only when all
+      // four wheels are beyond them (two wheels over the kerb is fine). The physics counts the
+      // wheels off at every step (the most at once during this frame). A car without wheel data
+      // (the Node tests' stand-in) is off when its centre is 0.84 m beyond the kerb: where all
+      // four tyre centres are off with the car running straight.
       for (const z of T.cutZones) {
         if (T.deltaS(z.s0, s) >= 0 && T.deltaS(s, z.s1) >= 0) {
-          const curb = car.d > 0 ? T.sample(T.curbL, s) : T.sample(T.curbR, s);
-          const limit = T.sample(T.halfW, s) + curb + 0.55;
-          if (Math.abs(car.d) > limit) this.invalidate('cut');
+          let off;
+          if (car.offMax !== undefined) off = car.offMax >= 4;
+          else {
+            const curb = car.d > 0 ? T.sample(T.curbL, s) : T.sample(T.curbR, s);
+            off = Math.abs(car.d) > T.sample(T.halfW, s) + curb + 0.84;
+          }
+          if (off) this.invalidate('cut');
         }
       }
     }
@@ -235,11 +262,12 @@ export class Timing {
   }
   _startLap(t) {
     this.state = 'running'; this.lapStart = t; this.nextCp = 0; this.invalid = false; this.invalidReason = ''; this.lapNo++;
+    if (this.lineV != null) this.lapFlying = this.lineV > (this.driver ? this.driver.vSplit : 39.5);
     this.trace = new Array(this.nPts); this.trace[0] = 0; this.traceN = 1;
     this.rec.start(this.pose, (this.now ?? t) - t);
     // this lap's sectors, rated against the reference lap's (the one the delta compares against):
     // its exact times at the sector lines, or (a record from before v1.9) read off its trace
-    const [ref, refSp] = this.bestTrace ? [this.bestTrace, this.bestSplits] : [this.lastTrace, this.lastSplits];
+    const [ref, refSp] = this._reference();
     this.secN = 0; this.secT = [null, null, null]; this.secCls = ['', '', ''];
     this.refSplit = refSp || this._splitsOf(ref); this.refSec = secOf(this.refSplit);
   }
@@ -250,6 +278,23 @@ export class Timing {
     this.secT[i] = t; this.secCls[i] = cls;
     this.split = { i, t, cls, d: this.refSplit ? split - this.refSplit[i] : null, at: this.now };
   }
+}
+const NO_REF = [null, null, null];
+// the test driver's laps as written by tools/make-reference.mjs (float32 arrays in base64), each
+// checked: a damaged or mismatched file leaves the game without them, as before v1.11
+export function decodeRef(R) {
+  const f32 = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Float32Array(u.buffer); };
+  const lap = (L) => {
+    const trace = f32(L.trace), ghost = f32(L.ghost), sp = L.splits, n = trace.length;
+    const ok = n === L.points && trace.every(Number.isFinite) && trace[0] === 0 && Math.abs(trace[n - 1] - L.time) < 0.002 &&
+      Array.isArray(sp) && sp.length === 3 && sp.every(Number.isFinite) && sp[0] > 1 && sp[1] > sp[0] + 1 && Math.abs(sp[2] - L.time) < 0.002 &&
+      ghost.length % GHOST_STRIDE === 0 && ghost.length >= (L.time - 0.5) * GHOST_HZ * GHOST_STRIDE && ghost.every(Number.isFinite);
+    return ok ? { time: L.time, splits: sp, trace, ghost } : null;
+  };
+  try {
+    const grid = lap(R.grid), flying = lap(R.flying);
+    return grid && flying && Number.isFinite(R.vSplit) && R.vSplit > 5 && R.vSplit < 80 ? { vSplit: R.vSplit, grid, flying } : null;
+  } catch { return null; }
 }
 // the three sector times from the times at the two sector lines and the line
 function secOf(a) { return a ? [a[0], a[1] - a[0], a[2] - a[1]] : null; }

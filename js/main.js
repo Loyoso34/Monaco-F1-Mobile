@@ -246,10 +246,22 @@ function renderCineLabel(shot) {
   el.append(sm, nm);
 }
 // the best lap on the menu, and the ideal lap (the best sectors' sum) under it when lower
+// (before a best lap: the test driver's time from the grid, the lap Drive's first lap is compared with)
 function renderMenuBest(app) {
   const el = $('menuBest'), tm = app.timing, ideal = tm.ideal();
   el.textContent = tm.best ? t('menu.best', { t: fmtTime(tm.best) }) : t('menu.first');
-  if (tm.best && ideal != null && ideal < tm.best - 0.0005) { const sm = document.createElement('small'); sm.textContent = t('menu.ideal', { t: fmtTime(ideal) }); el.appendChild(sm); }
+  const sub = tm.best ? (ideal != null && ideal < tm.best - 0.0005 ? t('menu.ideal', { t: fmtTime(ideal) }) : null)
+    : tm.driver ? t('menu.driver', { t: fmtTime(tm.driver.grid.time) }) : null;
+  if (sub) { const sm = document.createElement('small'); sm.textContent = sub; el.appendChild(sm); }
+}
+// The test driver's laps (js/refdriver.js, 115 KB: from the grid and flying), loaded once the game
+// is up: the reference of a first lap (its ghost, the delta and the target time) until the player
+// has one.
+function loadDriver(app) {
+  import('./refdriver.js').then(({ REF }) => {
+    app.timing.setDriver(app.M.timing.decodeRef(REF));
+    if (app.state === 'menu') renderMenuBest(app);
+  }).catch((e) => console.warn('test driver lap', e));
 }
 
 function updateCine(app, dt) {
@@ -316,7 +328,7 @@ function quickRestart(app, fromMenu = false, flying = false) {
   }
   car.repair();
   fx.clear();
-  timing.reset(); timing.teleport(veh.s);
+  timing.reset(flying); timing.teleport(veh.s);
   timing.messages.length = 0; app.hud.clearMessages();
   controls.clear();
   app.simTime = 0; app.acc = 0; app.crashT = 0;
@@ -536,7 +548,7 @@ function tick(app) {
   const tC = performance.now();
   const st = app.stats || (app.stats = { simMs: 0, renderMs: 0, maxSimMs: 0 });
   st.simMs += (tB - tA - st.simMs) * 0.05; st.renderMs += (tC - tB - st.renderMs) * 0.05; st.maxSimMs = Math.max(st.maxSimMs * 0.999, tB - tA);
-  if (app.rig.mode !== app.__hudCam) { app.__hudCam = app.rig.mode; $('hud').classList.toggle('cockpitView', app.rig.mode === 'cockpit'); }
+  if (app.rig.mode !== app.__hudCam) { app.__hudCam = app.rig.mode; app.hud.setView(app.rig.mode === 'cockpit'); }
   // (a frame not drawn says nothing about the GPU: kept out of the automatic quality)
   app.perf.frame(dtMs, settings.gfx === 'auto' && !DEBUG.quality && !app.benchNoAdapt && !rest);
   if (app.bench) benchFrame(app, dtMs);
@@ -599,6 +611,7 @@ function stepPhysics(app, dt, timed) {
   const tgt = [inp.steer, inp.throttle, inp.brake];
   const prev = app.prevInput || tgt;
   app.acc += dt;
+  veh.offMax = veh.offTrack;
   const n = Math.min(14, Math.floor(app.acc / H));
   for (let j = 0; j < n; j++) {
     const f = (j + 1) / n;
@@ -809,6 +822,7 @@ boot().then(() => {
   bindUI(app);
   showMap(!!settings.map);
   watchContext(app);
+  loadDriver(app);
   if (app.fpsShown) $('fps').style.display = 'block';
   setProgress(1, 'ld.ready');
   if (DEBUG.shot) { setupShot(app, DEBUG.shot); return; }

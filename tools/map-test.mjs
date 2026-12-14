@@ -2,8 +2,8 @@
 //   node tools/map-test.mjs [outdir]          (exit code 1 on failure)
 // * the car's marker sits on the drawn road all round the lap: for points every 97 m the marker's
 //   centre is compared with the road's point there, mapped through the SVG's own screen transform
-// * no ghost marker without a reference lap; after the test driver laps once, the ghost marker
-//   shows on the next lap
+// * no ghost marker on the out lap; on the first lap the test driver's lap (js/refdriver.js) is
+//   the reference, so its ghost marker shows at once; after the player's own lap, on the next lap
 // * Settings -> On screen -> Track map: off hides the map (and the messages move back to the
 //   right), the choice is kept across a reload, on shows it again
 import { createRequire } from 'module';
@@ -53,13 +53,19 @@ try {
   });
   const worst = res.reduce((m, r) => Math.max(m, r.err), 0);
   check('the car marker sits on the drawn road all round the lap', worst < 0.8 && res.every(r => !r.hidden), `${res.length} points, worst ${worst.toFixed(2)} px`);
-  check('no ghost marker without a reference lap', await ev(() => document.querySelector('#map i.ghost').hidden));
+  check('no ghost marker on the out lap', await ev(() => document.querySelector('#map i.ghost').hidden));
+  await page.waitForFunction(() => !!window.__app.timing.driver, null, { timeout: 60000 });
   await ev(() => { const a = window.__app; a.timing.clearBest(); a.__autoOverride = true; });
   await ev(() => { const a = window.__app, s = a.track.wrapS(a.track.L - 120); a.veh.reset(s, a.auto.line.d[a.track.idxOfS(s)], { keepDamage: false, speed: 40 }); a.timing.reset(); a.timing.teleport(a.veh.s); });
+  await page.waitForFunction(() => window.__app.timing.lapNo >= 1, null, { timeout: 120000 });
+  await page.waitForTimeout(1500);
+  const g1 = await ev(() => ({ hidden: document.querySelector('#map i.ghost').hidden, driver: window.__app.timing.refIsDriver(), target: document.querySelector('#times .best').classList.contains('target'), best: document.getElementById('tBest').textContent }));
+  check('first lap: the test driver\'s ghost marker shows, its time the target', !g1.hidden && g1.driver && g1.target && g1.best === '1:19.796', JSON.stringify(g1));
   await page.waitForFunction(() => window.__app.timing.lapNo >= 2, null, { timeout: 600000 });
   await page.waitForTimeout(1500);
   const g = await ev(() => ({ hidden: document.querySelector('#map i.ghost').hidden, ghost3d: window.__app.ghost.root.visible }));
-  check('the ghost marker shows on the next lap', !g.hidden, JSON.stringify(g));
+  const own = await ev(() => ({ driver: window.__app.timing.refIsDriver(), valid: !!window.__app.timing.lastTrace, lbl: document.querySelector('#times .best .lbl').textContent }));
+  check('the next lap: the ghost marker shows the player\'s own lap, BEST back in its row', !g.hidden && !own.driver && own.valid && own.lbl === 'BEST', JSON.stringify({ ...g, ...own }));
   await page.screenshot({ path: `${out}/map_ghost.png` });
   await ev(() => { window.__app.__autoOverride = false; });
   await openSettings();

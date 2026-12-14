@@ -1,5 +1,75 @@
 # Testing report
 
+## 2026 polish 4: track limits as in F1, the test driver's lap, the HUD on every phone (v1.11.0)
+
+Same environment (Chromium emulating phones and tablets, software WebGL; **no phone, no GPU**).
+
+**Track limits as in F1** (`tools/track-limits-test.mjs`, new). A lap is now invalid only when
+all four wheels are beyond the track edge at once, as in the F1 rules. Before, fewer wheels were
+enough. The car was placed across the kerbs at the chicanes with 2, 3 and 4 wheels off
+(126 placements: 46 / 20 / 60):
+
+* the lap is invalid exactly in the 60 placements with all four wheels off;
+* 30 placements that are valid now were invalid under the old rule;
+* all four wheels off for a moment between two frames still counts (one frame had 4 wheels off
+  during it and 3 at its end);
+* going straight on at the Nouvelle Chicane is still a corner cut;
+* the test driver's laps stay valid (at most one wheel off at a time in a cut zone).
+
+**The test driver's lap** (`js/refdriver.js`, 115 KB, made by `tools/make-reference.mjs`, new).
+Before a player has a lap of their own, the ghost, the live delta and the new **TARGET** row in
+the times panel use the test driver's laps:
+
+* a lap from the grid: 1:21.045, crossing the line at 79 km/h;
+* a flying lap: 1:19.796, crossing the line at 205 km/h.
+
+A player's lap that crosses the line faster than 142 km/h (halfway between the two) is compared
+with the flying lap; slower laps are compared with the grid lap, which loses 1.25 s in the first
+300 m. The menu shows "Test driver 1:21.045" ("Test pilotu 1:21.045") until the player's own best
+replaces it. A damaged or mismatched file is refused, and the game then runs without a reference,
+as before (timing test).
+
+**The HUD on every phone** (`tools/hud-layout-test.mjs`, new). The test covers 18 phones and
+tablets in landscape, with the safe areas of the real devices, the three camera views and both
+languages. The HUD is filled with its widest content: the longest lap label, a sector split in
+the delta box, the two longest messages and the camera's name. Then every box is checked against
+every other box and against the touch controls. No two may overlap, none may leave the screen,
+and no label may be wider than its box. The first survey found seven problems:
+
+| Problem | Fix |
+|---|---|
+| Cockpit view, screens up to 852 px wide: the delta box under the top speed panel | The delta stays beside the lap time when its widest text fits left of the panel, else it moves under the timing tower |
+| 568 px: the camera's name under the panel | At the top the panel is scaled (0.50–0.74) to clear the timing tower and the camera's name |
+| The Turkish "· GEÇERSİZ" lap label widened the times panel into the messages | The lap label no longer widens the panel |
+| Long Turkish messages ran over the map at 780–896 px | Messages wrap |
+| Chase and T-cam, up to 932 px wide: the bottom speed panel over the steering pad | The panel stays at the bottom only if it fits between the steering pad and the pedals at 80 % of its size or more, else it goes to the top |
+| 720 px: the English THROTTLE label clipped in its pedal | The pedal labels scale with the pedal's width |
+| The new TARGET label too wide for the 40 px label column | Label column 52 px |
+
+The layout is measured again after a resize, a rotation, the fonts loading or a camera change.
+Now 126 / 126 pass. A screenshot of each phone's cockpit view (Turkish) is kept by the test.
+
+**Regression** (this build):
+
+| Check | Result |
+|---|---|
+| Acceptance checks | 48 / 48 |
+| Language and touch | 98 / 98 |
+| HUD layout | 126 / 126 (new) |
+| Track limits | 5 / 5 (new) |
+| Test driver's reference (menu line, TARGET row, ghost, delta, language switch) | 26 / 26 (new) |
+| Track map | 10 / 10 |
+| Keyboard | 15 / 15 |
+| Timing | 51 / 51 (new: the test driver's file, the TARGET row, the line-speed split) |
+| Offline | 8 / 8 (the test driver's file cached) |
+| Braking / traction | 9 / 9 |
+| Straight line | passes |
+| Lap check at racing speed | 12 / 12 (both mirrors live) |
+| Materials | all distinguishable |
+| Tunnel exposure | 2.38 inside; exit settles to 1.01 |
+| Decal shimmer | passes in sun, shade and the tunnel |
+| Circuit inspection | passes on High, Medium and Low |
+
 ## 2026 polish 3: track map, On-screen settings, Settings on every phone (v1.10.0)
 
 Same environment (Chromium emulating phones and tablets, software WebGL; **no phone, no GPU**).

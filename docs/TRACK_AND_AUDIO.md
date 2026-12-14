@@ -44,7 +44,9 @@
   Armco with catch fencing, advertising walls, Tecpro at the escape roads, a concrete pit wall
   and, in the tunnel, armco in front of concrete walls (see *The tunnel* below).
 * **Timing:** 12 ordered checkpoints, three cut zones (Nouvelle Chicane, both Swimming Pool
-  chicanes): the lap is invalid when the car's centre goes more than 0.55 m beyond the kerb.
+  chicanes): track limits as in F1 - the kerbs are track, and the lap is invalid when all four
+  wheels are beyond them. The physics counts the wheels off at each 240 Hz step, and the most
+  at once during a frame is what counts (`tools/track-limits-test.mjs`).
 
 ## Track exclusion corridor and scenery placement
 

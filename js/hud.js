@@ -8,6 +8,14 @@ export class Hud {
   constructor() {
     const $ = (id) => document.getElementById(id);
     this.el = { cur: $('tCur'), delta: $('tDelta'), last: $('tLast'), best: $('tBest'), lap: $('lapNo'), gear: $('gear'), speed: $('speed'), revs: $('revs'), m1: $('msg1'), m2: $('msg2'), camLabel: $('camLabel'), fps: $('fps') };
+    this.el.bestLine = this.el.best.parentElement; this.el.bestLbl = this.el.bestLine.querySelector('.lbl');
+    Object.assign(this.el, { hud: $('hud'), controls: $('controls'), dash: $('dash'), steer: $('steerZone'), pedals: $('pedals') });
+    // the layout is worked out again after anything that moves the boxes (see layout())
+    this.cockpit = false; this.laidOut = false;
+    const redo = () => { this.laidOut = false; };
+    addEventListener('resize', redo);
+    screen.orientation?.addEventListener?.('change', redo);
+    document.fonts?.addEventListener?.('loadingdone', redo);
     for (let i = 0; i < 15; i++) { const d = document.createElement('i'); this.el.revs.appendChild(d); }
     this.revEls = [...this.el.revs.children];
     this.secEls = [...document.getElementById('secs').children];
@@ -25,15 +33,46 @@ export class Hud {
     this.queue.length = 0;
     for (let i = 0; i < 2; i++) { this.showing[i] = null; const el = i ? this.el.m2 : this.el.m1; el.classList.remove('on'); el.textContent = ''; }
   }
+  // the camera view (the cockpit keeps the panel at the top: the steering wheel is below)
+  setView(cockpit) { this.cockpit = cockpit; this.el.hud.classList.toggle('cockpitView', cockpit); this.laidOut = false; this.layout(); }
+  // Where the speed / gear / revs panel and the delta go on this screen, measured (the safe
+  // areas of a phone with a notch, the steering pad and the pedals, this language's labels):
+  // the panel at the bottom centre when it fits there between the steering pad and the pedals at
+  // 80 % of its size or more, else (and always in the cockpit) at the top centre, scaled to clear
+  // the timing tower and the camera's name; the delta beside the lap time when its widest text
+  // fits left of the panel, else under the tower.
+  layout() {
+    const el = this.el, hud = el.hud;
+    if (!hud.classList.contains('on') || !el.controls.classList.contains('on')) return;   // once on screen
+    this.laidOut = true;
+    const W = innerWidth, GAP = 8, rc = (e) => e.getBoundingClientRect();
+    hud.classList.remove('dashTop', 'deltaLow');
+    const dw = el.dash.offsetWidth, steer = rc(el.steer), ped = rc(el.pedals), cur = rc(el.cur);
+    // the longest lap label and camera name in this language (both shown for a moment)
+    const widest = (e, texts) => { const keep = e.textContent; let w = 0; for (const x of texts) { e.textContent = x; w = Math.max(w, e.offsetWidth); } e.textContent = keep; return w; };
+    const lapR = rc(el.lap).left + widest(el.lap, [t('hud.outLap'), t('hud.lap', { n: 88 }) + t('hud.invalid')]);
+    const camL = rc(el.camLabel).right - widest(el.camLabel, ['cockpit', 'tcam', 'chase'].map((m) => t('cam.' + m)));
+    const sBottom = (2 * Math.min(W / 2 - steer.right, ped.left - W / 2) - 2 * GAP) / dw;
+    const top = this.cockpit || sBottom < 0.8;
+    const s = top ? Math.max(0.5, Math.min(0.74, (2 * Math.min(W / 2 - Math.max(cur.right, lapR), camL - W / 2) - 2 * GAP) / dw)) : Math.min(1, sBottom);
+    hud.classList.toggle('dashTop', top);
+    hud.style.setProperty('--dashS', s.toFixed(3));
+    const dl = el.delta, cls = dl.className;
+    dl.className = 'delta split';
+    const dlW = widest(dl, ['S2  +0.000', 'S2  25.537']);
+    dl.className = cls;
+    hud.classList.toggle('deltaLow', top && cur.right + 6 + dlW + GAP > W / 2 - s * dw / 2);
+  }
   // language switch: rewrite the text fields on the next refresh and the messages on screen now
   relabel() {
-    this.prev.lap = null;
+    this.prev.lap = null; this.laidOut = false;
     for (let i = 0; i < 2; i++) { const s = this.showing[i]; if (s) (i ? this.el.m2 : this.el.m1).textContent = t(s.key, s.vars); }
   }
 
   set(k, el, v) { if (this.prev[k] !== v) { this.prev[k] = v; el.textContent = v; } }
 
   update(dt, car, timing, simTime, fps) {
+    if (!this.laidOut) this.layout();
     this.acc += dt;
     if (this.camLabelT > 0) { this.camLabelT -= dt; if (this.camLabelT <= 0) this.el.camLabel.style.opacity = '0'; }
     // messages: two slots
@@ -81,7 +120,15 @@ export class Hud {
       if (this.prev['sec' + i] !== c) { this.prev['sec' + i] = c; this.secEls[i].className = c; }
     }
     this.set('last', this.el.last, fmtTime(timing.last));
-    this.set('best', this.el.best, fmtTime(timing.best));
+    // before the player's first lap the test driver's lap is the reference: its time (from the
+    // grid or flying, as this lap) is the target, in the ghost's colour, where the best lap will be
+    const tgt = timing.best == null && !!timing.refIsDriver?.();
+    if (this.prev.tgt !== tgt) {
+      this.prev.tgt = tgt;
+      this.el.bestLine.classList.toggle('target', tgt);
+      this.el.bestLbl.dataset.i18n = tgt ? 'hud.target' : 'hud.best'; this.el.bestLbl.textContent = t(this.el.bestLbl.dataset.i18n);
+    }
+    this.set('best', this.el.best, fmtTime(tgt ? timing.driverLap().time : timing.best));
     this.set('lap', this.el.lap, timing.state === 'out' ? t('hud.outLap') : t('hud.lap', { n: timing.lapNo }) + (timing.invalid ? t('hud.invalid') : ''));
     if (fps != null) this.set('fps', this.el.fps, fps);
     // damage diagram
