@@ -15,6 +15,8 @@
 // and their sum is the ideal lap.
 // The line and the sector lines are timed at the moment the car reached them, interpolated
 // within the frame, so a lap time does not depend on the frame rate.
+// Session: every lap completed since Drive was tapped in the menu (Quick Restart keeps them),
+// valid or not, with its sectors and their ratings, for the list on the pause screen.
 import { loadBest, saveBest, loadSectors, saveSectors } from './settings.js';
 
 const STEP = 2.5;                                 // ~metres between the points of a lap's time trace
@@ -65,7 +67,15 @@ export class Timing {
     this.rec = new GhostRecorder(); this.pose = new Float32Array(GHOST_STRIDE);
     this.bestSec = loadSectors() || secOf(this.bestSplits) || this._sectorsOf(this.bestTrace) || [null, null, null];
     this.messages = [];
+    this.laps = []; this.lapsN = 0;
     this.reset();
+  }
+  // a new session (Drive from the menu): the list of this session's laps starts again
+  newSession() { this.laps.length = 0; this.lapsN = 0; }
+  _logLap(time, valid, pb) {
+    const full = this.secN === 2 && this.secT.every((x) => x != null);
+    this.laps.push({ n: ++this.lapsN, time, valid, pb, sec: full ? this.secT.slice() : null, cls: full ? this.secCls.slice() : null });
+    if (this.laps.length > 50) this.laps.shift();
   }
   reset() {
     this.state = 'out';         // 'out' (not started) | 'running'
@@ -212,8 +222,10 @@ export class Timing {
       // (a best lap without a full trace has no record: the last traced lap stands in as the reference)
       if (pb) { this.best = lap; this.bestTrace = traced; this.bestGhost = ghost; this.bestSplits = splits; saveBest(lap, traced, ghost, splits); }
       this.messages.push({ key: pb ? 'msg.pb' : 'msg.lap', vars: { t: fmt(lap) }, kind: pb ? 'best' : 'good', dur: 4.5, lap });
+      this._logLap(lap, true, pb);
     } else if (complete && this.invalid) {
       this.messages.push({ key: 'msg.notCounted', kind: 'bad', dur: 2.5 });
+      this._logLap(t - this.lapStart, false, false);
     }
     this._startLap(t);
   }

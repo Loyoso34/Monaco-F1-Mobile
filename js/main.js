@@ -292,6 +292,7 @@ function startDriving(app) {
   app.state = 'driving';
   show('menu', false); show('hud', true); show('controls', true); show('pause', false); show('crash', false);
   $('cineLabel').style.opacity = '0';
+  app.timing.newSession();
   quickRestart(app, true);
   app.controls.enabled = true;
   app.audio.setEngineOn(true);
@@ -299,11 +300,19 @@ function startDriving(app) {
 }
 
 // Repaired car at the original start, timing cleared, personal best and camera preserved.
-function quickRestart(app, fromMenu = false) {
+// Flying Lap: the same, but the car is placed on the racing line 120 m before the line (past the
+// last corner) at the test driver's speed there, so the next timed lap starts at racing speed.
+const FLY_BACK = 120;
+function quickRestart(app, fromMenu = false, flying = false) {
   const { veh, car, timing, controls, fx, track } = app;
-  const s = DEBUG.s ? +DEBUG.s : track.spawnS;
   veh.assists = settings.assists;
-  veh.reset(s, DEBUG.s ? 0 : track.spawnD, { keepDamage: false });
+  if (flying) {
+    const s = track.wrapS(track.L - FLY_BACK), k = track.idxOfS(s), line = app.auto.line;
+    veh.reset(s, line.d[k], { keepDamage: false, speed: line.vmax[k] * 0.92 });
+  } else {
+    const s = DEBUG.s ? +DEBUG.s : track.spawnS;
+    veh.reset(s, DEBUG.s ? 0 : track.spawnD, { keepDamage: false });
+  }
   car.repair();
   fx.clear();
   timing.reset(); timing.teleport(veh.s);
@@ -333,7 +342,29 @@ function pause(app, reason) {
   app.audio.suspend();
   app.pauseReason = reason;
   $('pauseSub').textContent = t(reason === 'focus' ? 'pause.focus' : 'pause.sub');
+  renderLaps(app);
   show('pause', true);
+}
+// this session's laps on the pause screen, newest first: time (purple when it set a personal
+// best, struck through when invalid), its sectors' colours and the gap to the session's fastest
+const LAPS_SHOWN = 6;
+function renderLaps(app) {
+  const laps = app.timing.laps, box = $('pauseLaps');
+  box.closest('.card').classList.toggle('hasLaps', laps.length > 0);
+  box.hidden = !laps.length;
+  if (!laps.length) return;
+  let fastest = Infinity;
+  for (const l of laps) if (l.valid && l.time < fastest) fastest = l.time;
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const rows = laps.slice(-LAPS_SHOWN).reverse().map((l) => {
+    const li = el('li', !l.valid ? 'inv' : l.time === fastest ? 'fast' : '');
+    li.append(el('span', 'n', String(l.n)), el('span', 't' + (l.pb ? ' pb' : ''), fmtTime(l.time)));
+    const sb = el('span', 's');
+    for (let i = 0; i < 3; i++) sb.append(el('i', l.cls ? l.cls[i] : ''));
+    li.append(sb, el('span', 'd', !l.valid ? t('pause.inv') : l.time === fastest ? '' : `+${(l.time - fastest).toFixed(3)}`));
+    return li;
+  });
+  $('lapList').replaceChildren(...rows);
 }
 function resume(app) {
   show('pause', false); show('settings', false);
@@ -650,11 +681,13 @@ function bindUI(app) {
   onTap($('btnSettings'), () => openSettings(app));
   onTap($('btnPause'), () => pause(app, 'button'));
   onTap($('btnResume'), () => { if (app.state !== 'paused') return; tapAudio(); resume(app); });
+  onTap($('btnFlying'), () => { if (app.state !== 'paused') return; tapAudio(); quickRestart(app, false, true); });
   onTap($('btnRestart'), () => { tapAudio(); quickRestart(app); });
   onTap($('btnReset'), () => { if (app.state !== 'paused') return; tapAudio(); resetCar(app); });
   onTap($('btnPauseSettings'), () => openSettings(app));
   onTap($('btnMenu'), () => enterMenu(app));
   onTap($('btnCrashRestart'), () => { tapAudio(); quickRestart(app); });
+  onTap($('btnCrashFlying'), () => { if (app.state !== 'crashed') return; tapAudio(); quickRestart(app, false, true); });
   onTap($('btnCrashMenu'), () => enterMenu(app));
   onTap($('btnCam'), () => {
     const modes = app.M.cameras.CAM_MODES;
@@ -666,6 +699,7 @@ function bindUI(app) {
   onLang(() => {
     if (app.state === 'menu') { renderMenuBest(app); renderCineLabel(SHOTS[app.cine.idx % SHOTS.length]); }
     $('pauseSub').textContent = t(app.pauseReason === 'focus' ? 'pause.focus' : 'pause.sub');
+    if (app.state === 'paused') renderLaps(app);
     if (app.veh.damage.undriveable) $('crashMsg').textContent = t('crash.cell', { r: tReason(app.veh.damage.reason) });
     if ($('settings').classList.contains('on')) $('btnClearBest').textContent = t(app.__bestCleared ? 'set.cleared' : 'set.clear');
     app.hud.relabel();
@@ -675,6 +709,7 @@ function bindUI(app) {
     if (e.code === 'KeyC') $('btnCam').click();
     if (e.code === 'KeyP' || e.code === 'Escape') { if (app.state === 'driving') pause(app, 'button'); else if (app.state === 'paused') resume(app); }
     if (e.code === 'KeyR' && app.state === 'driving') resetCar(app);
+    if (e.code === 'KeyF' && (app.state === 'driving' || app.state === 'paused' || app.state === 'crashed')) quickRestart(app, false, true);
   });
   // focus loss: pause the simulation, freeze the timer, clear touches, wait for Resume
   const lost = () => { app.controls.clear(); if (app.state === 'driving') pause(app, 'focus'); else app.audio.suspend(); };

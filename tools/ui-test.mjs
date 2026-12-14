@@ -146,6 +146,7 @@ async function runLanguage(lang) {
   // pause / resume / reset / restart / settings from pause / menu
   await touchTap('#btnPause', { drift: 6 });
   check(`[${lang}] Pause on the first tap`, await ev(() => window.__app.state) === 'paused');
+  check(`[${lang}] No laps yet: no lap list on the pause screen`, await ev(() => document.getElementById('pauseLaps').hidden && !document.querySelector('#pause .card').classList.contains('hasLaps')));
   await audit('pause', lang);
   await touchTap('#btnResume', { drift: 8 });
   check(`[${lang}] Resume on the first tap`, await ev(() => window.__app.state) === 'driving');
@@ -153,9 +154,24 @@ async function runLanguage(lang) {
   check(`[${lang}] Reset Car on the first tap`, await ev(() => window.__app.state) === 'driving' && await ev(() => window.__app.timing.invalid || window.__app.timing.state === 'out'));
   await touchTap('#btnPause'); await touchTap('#btnRestart', { drift: 8 });
   check(`[${lang}] Quick Restart on the first tap`, await ev(() => window.__app.state === 'driving' && window.__app.timing.state === 'out'));
+  await touchTap('#btnPause'); await touchTap('#btnFlying', { drift: 8 });
+  const fly = await ev(() => { const a = window.__app; return { st: a.state, timing: a.timing.state, kmh: Math.round(a.veh.speed * 3.6), toLine: Math.round(a.track.deltaS(a.veh.s, 0)) }; });
+  check(`[${lang}] Flying Lap on the first tap: at speed before the line, timing cleared`, fly.st === 'driving' && fly.timing === 'out' && fly.kmh > 60 && fly.toLine > 80 && fly.toLine <= 120, JSON.stringify(fly));
   await touchTap('#btnPause'); await touchTap('#btnPauseSettings', { drift: 8 });
   check(`[${lang}] Settings from pause on the first tap`, await ev(() => document.getElementById('settings').classList.contains('on')));
   await touchTap('#btnSettingsBack');
+  // this session's laps on the pause screen (two laps logged: a personal best, then an invalid
+  // lap), newest first; kept by Quick Restart
+  await ev(() => { const tm = window.__app.timing; tm.laps.push({ n: ++tm.lapsN, time: 85.182, valid: true, pb: true, sec: [27.1, 30.2, 27.882], cls: ['p', 'p', 'p'] }, { n: ++tm.lapsN, time: 91.874, valid: false, pb: false, sec: [27.9, 33, 30.974], cls: ['y', 'x', 'x'] }); });
+  await touchTap('#btnResume'); await touchTap('#btnPause');
+  const lapRows = () => ev(() => [...document.querySelectorAll('#lapList li')].map((li) => ({ cls: li.className, txt: [...li.children].map((c) => c.textContent || [...c.children].map((i) => i.className).join('')).join('|'), over: li.scrollWidth > li.clientWidth + 1 })));
+  const rows = await lapRows();
+  const fit = await ev(() => { const c = document.querySelector('#pause .card'), r = c.getBoundingClientRect(); return c.scrollHeight <= c.clientHeight + 1 && r.bottom <= innerHeight && [...c.querySelectorAll('.btn')].every((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().height < 60); });
+  check(`[${lang}] Pause shows this session's laps, newest first`, rows.length === 2 && rows[0].txt === `2|1:31.874|yxx|${lang === 'tr' ? 'Geçersiz' : 'Invalid'}` && rows[0].cls === 'inv' && rows[1].txt === '1|1:25.182|ppp|' && rows[1].cls === 'fast', rows.map((r) => r.txt).join(' / '));
+  check(`[${lang}] The pause screen with the lap list fits, nothing clipped`, fit && rows.every((r) => !r.over));
+  await audit('pause with laps', lang);
+  await touchTap('#btnRestart'); await touchTap('#btnPause');
+  check(`[${lang}] Quick Restart keeps the session's laps`, (await lapRows()).length === 2);
   // timing messages and the crash panel in the language
   await ev(() => { const a = window.__app; a.timing._startLap(a.simTime); a.timing.invalidate('cut'); });
   await touchTap('#btnResume');
@@ -168,11 +184,18 @@ async function runLanguage(lang) {
   await audit('crash', lang);
   const cm = await ev(() => document.getElementById('crashMsg').textContent);
   check(`[${lang}] Crash message in the language`, cm === (lang === 'tr' ? 'Şiddetli çarpışma. Güvenlik hücresi sağlam.' : 'Heavy impact. The survival cell is intact.'), cm);
+  await touchTap('#btnCrashFlying', { drift: 8 });
+  const cfly = await ev(() => { const a = window.__app; return { st: a.state, und: a.veh.damage.undriveable, kmh: Math.round(a.veh.speed * 3.6) }; });
+  check(`[${lang}] Flying Lap (crash panel) on the first tap: repaired car at speed`, cfly.st === 'driving' && !cfly.und && cfly.kmh > 60, JSON.stringify(cfly));
+  await ev(() => { const a = window.__app; a.veh.damage._end('Heavy impact'); a.crashT = 2; });
+  await page.waitForFunction(() => window.__app.state === 'crashed', null, { timeout: 120000 });
   await touchTap('#btnCrashMenu', { drift: 8 });
   check(`[${lang}] Return to Menu (crash panel) on the first tap`, await ev(() => window.__app.state) === 'menu');
   await wait(300);
   // drive again and leave via the pause menu
-  await touchTap('#btnDrive'); await touchTap('#btnPause'); await touchTap('#btnMenu', { drift: 8 });
+  await touchTap('#btnDrive'); await touchTap('#btnPause');
+  check(`[${lang}] Drive from the menu starts a new session (no laps listed)`, await ev(() => document.getElementById('pauseLaps').hidden && window.__app.timing.laps.length === 0));
+  await touchTap('#btnMenu', { drift: 8 });
   check(`[${lang}] Return to Menu (pause) on the first tap`, await ev(() => window.__app.state) === 'menu');
   // the switch while driving: the HUD follows
   await touchTap('#btnDrive');

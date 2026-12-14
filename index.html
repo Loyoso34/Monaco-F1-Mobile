@@ -165,6 +165,44 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   #settings .btn { padding: 9px 10px 8px; font-size: 15px; }
 }
 #crashMsg { color: #ffc9cf; }
+/* this session's laps on the pause screen: beside the buttons on landscape phones */
+.laps[hidden] { display: none; }
+.laps h3 { margin: 2px 0 6px; font-family: var(--f-disp); font-size: 14px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.laps ol { list-style: none; margin: 0; padding: 0; }
+.laps li { display: grid; grid-template-columns: 18px auto 1fr auto; align-items: center; column-gap: 8px; padding: 6px 0 5px; border-bottom: 1px solid rgba(255,255,255,0.06); font-family: var(--f-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.laps .n { color: var(--dim); font-size: 13px; text-align: right; }
+.laps .t { font-size: 19px; font-weight: 700; color: #fff; letter-spacing: 0.01em; }
+.laps .t.pb { color: #c98bff; }
+.laps .s { display: flex; gap: 3px; }
+.laps .s i { width: 11px; height: 4px; border-radius: 1px; background: rgba(255,255,255,0.22); }
+.laps .s i.p { background: #b35cff; } .laps .s i.g { background: #1fcf5c; } .laps .s i.y { background: #f2c418; } .laps .s i.x { background: rgba(255,138,152,0.6); }
+.laps .d { font-size: 14px; color: var(--muted); text-align: right; }
+.laps li.inv .t { color: var(--dim); text-decoration: line-through; text-decoration-thickness: 2px; }
+.laps li.inv .d { font-family: var(--f-disp); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #ff8a98; }
+#pause .card.hasLaps { width: min(880px, calc(100vw - 2 * (var(--edge) + 20px))); }
+#pause .card.hasLaps .laps { margin-top: 14px; }
+@media (orientation: landscape) and (min-width: 740px) {
+  #pause .card.hasLaps { display: grid; grid-template-columns: minmax(0, 1fr) 252px; column-gap: 22px; align-items: start; }
+  #pause .card.hasLaps .laps { margin-top: 0; padding-left: 20px; border-left: 1px solid rgba(255,255,255,0.08); }
+  #pause .card.hasLaps .btn { padding: 13px 8px 11px; font-size: 17px; letter-spacing: 0.08em; }
+}
+/* small landscape phones (iPhone SE): the list beside the buttons too, everything a size smaller */
+@media (orientation: landscape) and (max-width: 739px) and (max-height: 560px) {
+  #pause .card.hasLaps { width: calc(100vw - 2 * (var(--edge) + 4px)); padding: 14px 14px 14px; display: grid; grid-template-columns: minmax(0, 1fr) 206px; column-gap: 12px; align-items: start; }
+  #pause .card.hasLaps h2 { font-size: 24px; margin-bottom: 6px; }
+  #pause .card.hasLaps .sub { margin-bottom: 10px; font-size: 12px; }
+  #pause .card.hasLaps .btnRow { gap: 8px; }
+  #pause .card.hasLaps .btn { padding: 11px 4px 9px; font-size: 14px; letter-spacing: 0.05em; }
+  #pause .card.hasLaps .laps { margin-top: 0; padding-left: 12px; border-left: 1px solid rgba(255,255,255,0.08); }
+  .laps h3 { font-size: 12px; margin-bottom: 4px; }
+  .laps li { grid-template-columns: 14px auto 1fr auto; column-gap: 6px; padding: 5px 0 4px; }
+  .laps .n { font-size: 11px; }
+  .laps .t { font-size: 16px; letter-spacing: 0; }
+  .laps .d { font-size: 12px; }
+  .laps li.inv .d { font-size: 10px; letter-spacing: 0.06em; }
+  .laps .s { gap: 2px; }
+  .laps .s i { width: 8px; }
+}
 
 /* ---------- HUD: timing tower (top-left), speed / gear / revs, icons (top-right) ---------- */
 #hud { z-index: 20; pointer-events: none; }
@@ -346,14 +384,21 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
   <div id="pause" class="panel">
     <div class="card">
+      <div class="pauseMain">
       <h2 data-i18n="pause.title">Paused</h2>
       <div class="sub" id="pauseSub" data-i18n="pause.sub">The lap timer is frozen.</div>
       <div class="btnRow">
-        <button class="btn primary full" id="btnResume" data-i18n="pause.resume">Resume</button>
+        <button class="btn primary" id="btnResume" data-i18n="pause.resume">Resume</button>
+        <button class="btn" id="btnFlying" data-i18n="pause.flying">Flying Lap</button>
         <button class="btn" id="btnRestart" data-i18n="pause.restart">Quick Restart</button>
         <button class="btn" id="btnReset" data-i18n="pause.reset">Reset Car</button>
         <button class="btn" id="btnPauseSettings" data-i18n="pause.settings">Settings</button>
         <button class="btn" id="btnMenu" data-i18n="pause.menu">Return to Menu</button>
+      </div>
+      </div>
+      <div class="laps" id="pauseLaps" hidden>
+        <h3 data-i18n="pause.laps">This session</h3>
+        <ol id="lapList"></ol>
       </div>
     </div>
   </div>
@@ -363,7 +408,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       <h2 data-i18n="crash.title">Car undriveable</h2>
       <div class="sub" id="crashMsg">Heavy impact.</div>
       <div class="btnRow">
-        <button class="btn primary full" id="btnCrashRestart" data-i18n="pause.restart">Quick Restart</button>
+        <button class="btn primary" id="btnCrashFlying" data-i18n="pause.flying">Flying Lap</button>
+        <button class="btn" id="btnCrashRestart" data-i18n="pause.restart">Quick Restart</button>
         <button class="btn full" id="btnCrashMenu" data-i18n="pause.menu">Return to Menu</button>
       </div>
     </div>

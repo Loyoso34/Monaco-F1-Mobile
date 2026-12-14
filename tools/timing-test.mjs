@@ -103,6 +103,10 @@ const A = lapProfile(60, 38, 45), B = lapProfile(54, 44, 52), C = lapProfile(57,
   check('first lap: every sector purple', cls(0) === 'ppp', cls(0));
   check('faster lap with a slower S1: yellow, purple, purple', cls(1) === 'ypp', cls(1));
   check('S1 between the best and the reference lap: green; slower after: yellow', cls(2) === 'gyy', cls(2));
+  const log = tm.laps.map((l) => `${l.n}:${l.valid ? (l.pb ? 'pb' : 'ok') : 'inv'}:${l.cls.join('')}`).join(' ');
+  check('the session\'s laps are logged in order, personal bests marked', log === '1:pb:ppp 2:pb:ypp 3:ok:gyy' && Math.abs(tm.laps[2].time - timeOver(C, 0, L)) < 1e-6, log);
+  tm.reset();
+  check('Quick Restart keeps the session\'s laps; a new session clears them', tm.laps.length === 3 && (tm.newSession(), tm.laps.length === 0 && tm.lapsN === 0));
   const bestS = [timeOver(A, 0, b1), timeOver(B, b1, b2), timeOver(B, b2, L)];
   const ideal = tm.ideal();
   check('ideal lap = best S1 (lap A) + best S2, S3 (lap B)', Math.abs(ideal - (bestS[0] + bestS[1] + bestS[2])) < 1e-6, `${ideal.toFixed(3)} s vs best lap ${tm.best.toFixed(3)} s`);
@@ -124,6 +128,8 @@ store.clear();
   const cls1 = splits.slice(3, 6).map((s) => s.cls).join('');
   check('invalid lap: sectors after the cut rated x', cls1 === 'ppx', cls1);
   check('invalid lap: its sectors are not stored', Math.abs(tm.bestSec[0] - timeOver(A, 0, b1)) < 1e-6 && Math.abs(tm.ideal() - timeOver(A, 0, L)) < 1e-6);
+  const inv = tm.laps[1];
+  check('invalid lap: logged for the session as invalid, with its time', tm.laps.length === 2 && inv && !inv.valid && !inv.pb && inv.cls.join('') === 'ppx' && Math.abs(inv.time - timeOver(fast, 0, L)) < 1e-6, inv && `${inv.time.toFixed(3)} s ${inv.cls.join('')}`);
 }
 
 // 4. the splits are exact where the speed changes just before a sector line (a slow corner): the

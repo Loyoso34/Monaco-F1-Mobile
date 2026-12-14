@@ -248,6 +248,15 @@ const qr = await ev(() => { const a = window.__app; const h = a.veh.damage.healt
 check('Quick Restart: repaired car at the start, timing cleared', Math.abs(qr.s - qr.spawn) < 1 && qr.intact && qr.nose && qr.state === 'out' && qr.st === 'driving');
 check('Quick Restart keeps the personal best and the camera choice', qr.best === 77.777 && qr.cam === 'chase');
 
+// ---- flying lap: the repaired car at speed before the line; the timed lap starts at racing speed ----
+await page.tap('#btnPause'); await wait(300); await page.tap('#btnFlying'); await wait(300);
+const fl = await ev(() => { const a = window.__app; const h = a.veh.damage.health; return { toLine: a.track.deltaS(a.veh.s, 0), v: a.veh.speed * 3.6, state: a.timing.state, st: a.state, intact: Object.values(h).every(v => v === 1), best: a.timing.best }; });
+check('Flying Lap: repaired car before the line at speed, timing cleared, best kept', fl.toLine > 80 && fl.toLine <= 120 && fl.v > 60 && fl.state === 'out' && fl.st === 'driving' && fl.intact && fl.best === 77.777, `${fl.toLine.toFixed(0)} m before the line at ${fl.v.toFixed(0)} km/h`);
+await ev(() => { window.__app.__autoOverride = true; });
+await page.waitForFunction(() => window.__app.timing.state === 'running', null, { timeout: 180000 });
+const fl2 = await ev(() => { const a = window.__app; a.__autoOverride = false; return { v: a.veh.speed * 3.6, lapNo: a.timing.lapNo, inv: a.timing.invalid }; });
+check('Flying Lap: the timed lap starts at racing speed', fl2.v > 150 && fl2.lapNo === 1 && !fl2.inv, `line crossed at ~${fl2.v.toFixed(0)} km/h`);
+
 // ---- saved best across a reload ---------------------------------------------------------------------
 await page.goto(root + '?norender=1&noaudio=1');
 await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
