@@ -49,6 +49,28 @@ and no label may be wider than its box. The first survey found seven problems:
 The layout is measured again after a resize, a rotation, the fonts loading or a camera change.
 Now 126 / 126 pass. A screenshot of each phone's cockpit view (Turkish) is kept by the test.
 
+**Soak** (new): the test driver lapped for 17.8 min (6 laps, with pauses and a Quick Restart
+mixed in). After each lap the heap was measured after a full garbage collection, along with
+three.js's live GPU resources, the DOM size and the scene's object count:
+
+* the heap stayed at 202.2 MB from the first lap to the sixth;
+* geometries (480), textures (57), shader programs (95) and scene objects (543) did not change;
+* the DOM grew by 24 nodes, which is the pause screen's lap list (it shows the last 6 laps).
+
+No errors.
+
+**Interface random walk** (400 actions, a new seed):
+
+| State | Visits |
+|---|---|
+| Driving | 206 |
+| Paused | 158 |
+| Menu | 17 |
+| Settings over the pause screen | 14 |
+| Crashed | 5 |
+
+No errors, never stuck, still driving at the end.
+
 **Regression** (this build):
 
 | Check | Result |
