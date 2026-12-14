@@ -1,5 +1,153 @@
 # Testing report
 
+## 2026 polish 2: exact lap times, offline play, sectors, ghost car, racing line (v1.9.0)
+
+Same environment as below (Chromium emulating iPhones, software WebGL; **no phone, no GPU**).
+This pass measured what the earlier ones took on trust. Lap timing was checked against laps of
+known length driven at known speeds, at fixed and irregular frame rates (`tools/timing-test.mjs`,
+new, runs in Node). The service worker was checked with the network cut (`tools/offline-test.mjs`,
+new). The frame loop was watched under every panel. A random walk went through the whole
+interface: 400 actions (taps on every visible button, steering swipes, pedals, keys, resizes,
+page hides, forced crashes, bursts of driving), looking for errors and stuck states.
+
+| Problem found | How it showed | Fix | Check after the fix |
+|---|---|---|---|
+| **Lap times depended on the frame rate** | the lap ran from the first frame after the line to the first frame after the line a lap later, so a time could be off by up to one frame either way. Laps of known length at known speeds were off by up to 6.6 ms at 120 fps, 12.4 ms at 60, 24.1 ms at 30, 29.9 ms at 24, and 17.7 ms at an irregular 15–120 fps. The same lap could be beaten by an identical lap on a faster phone | the time the car reached the line is interpolated within the frame (from its positions at the frame's start and end), at both ends of every lap and at the sector lines | the same laps timed exactly (error 0.0000 ms) at every rate; sector times too |
+| **No offline play on the first visit, nor after an update** | at install the service worker cached the page and the engine. The 42 game modules were only cached when a *later* visit fetched them through the worker (on the first visit they load before the worker takes control), and every update deleted the old cache and started again from 6 files. With the network cut after a first visit, the game did not start | every file of the game is cached when the worker installs, as fresh copies (bypassing the browser's HTTP cache, which may still hold the previous version); a test checks the list against `js/` | `tools/offline-test.mjs`: 42 modules listed, 51 files, 52 cache entries after the first visit. Network cut: the game loads, a lap is driven and saved (86.200 s), no errors. The previous worker fails the same test (6 entries; the game does not load) |
+| **The GPU kept drawing the scene behind the pause screen and behind Settings over the menu** | every frame was rendered (the menu's cinematic kept driving under Settings): battery and heat for a still picture | while paused, or with Settings open over the menu, the frame is redrawn about once a second (the last frame stays on screen), and at once after a resize, a return to the page or a graphics change. The cinematic holds still under Settings. These cheap frames are kept out of the adaptive-quality measurements | paused for 3 s: 3 renders in 153 frames. Settings over the menu: 3 renders in 150 frames, cinematic still. Resize, page return and a graphics change redraw at once (the new tier applied). Resume and Back render every frame again; no errors |
+| **Sector splits off in a slow corner** (found while testing the new sectors, fixed before release) | the split at a sector line was read off the reference lap's 10 m time trace. At the S1 line (on the approach to Mirabeau Haute, 63 km/h) that was 15–17 ms off on the test driver's laps. Enough to show a sector as green (faster than the reference) when it was 4 ms slower | the reference lap's exact times at the sector lines are kept with it (and saved with the best lap). The live delta's time trace has a point every 2.5 m instead of every 10 m; a best lap saved by v1.8 is resampled and stays the reference | test driver at 60 and 30 fps: every split exact (error 0.0000 ms), every rating right. The live-delta reference is off by 5.6 ms at the 99th percentile instead of 21.7 ms, and by 18 ms at worst (in the hairpin) instead of 56 ms |
+| A new best lap without a time trace kept the previous best lap as the delta reference | — | the reference follows the best lap (the last traced lap stands in) | — |
+| **F (Flying Lap) under Settings started driving with Settings still open** (found by the random walk, fixed before release) | with Settings open over the pause screen, the F key restarted the lap: the car drove off under the Settings panel, controls live. C changed the camera under Settings too (its camera row did not follow), and a key held down repeated: P flipped pause on and off, C cycled the cameras | Settings is modal for the keyboard: Escape and P close it (back to the menu or the pause screen), F, R and C wait until it is closed. A held key acts once. Done, Escape, Resume and the restarts close Settings through one function, which also drops the focus of a slider (Chromium does that by itself; not every browser may) | `tools/keys-test.mjs` (new): 15 / 15, against 2 failures and a stuck Settings panel on the build before the fix. The random walk, run again with the same seed: see below |
+| The Turkish Graphics row ran off the Settings card on the iPhone 15 (852 px wide) | "DÜŞÜK" cut by the card's edge | "Otomatik" is now "Oto" | fits on the iPhone 15, 11, Pro Max, 16 Pro Max, SE and iPad (still as in v1.8 on the 12 mini, see Settings below) |
+
+**Sectors** (new). The lap has three sectors: lines on the approach to Mirabeau Haute (1,292 m)
+and after the Nouvelle Chicane (2,341 m). Each sector lights up under the lap time as it is
+completed:
+
+* purple: the best ever in that sector;
+* green: faster than the reference lap there;
+* yellow: slower;
+* struck through: the lap is invalid.
+
+The delta box holds the split for 2.5 s at each sector line and at the line. The best sectors of
+valid laps are saved, and the menu shows their sum as the ideal lap.
+
+In Node, laps chosen to produce each rating gave:
+
+* ratings purple-purple-purple, then yellow-purple-purple, then green-yellow-yellow;
+* an invalid lap rated purple-purple-invalid, and none of its sectors stored;
+* an ideal lap of 64.732 s against a best lap of 67.013 s, stored, read back and cleared with the
+  best lap.
+
+In the game, the test driver lapped with the HUD logged at every split:
+
+* lap 1: 28.131 / 30.287 / 27.782 s, all purple;
+* lap 2: S1 27.090 s, purple, split −1.041 s; S2 30.314 s, yellow (27 ms slower than lap 1's),
+  split −1.014 s; S3 27.786 s, yellow, −1.009 s at the line;
+* lap 3: S1 27.101 s, yellow, +0.010 s.
+
+Every split equals the difference of the sector times, and the bar and the colours match. The
+menu then reads "Personal best 1:25.190" and "Ideal lap (best sectors) 1:25.159"
+(27.090 + 30.287 + 27.782). That line fits on one line on the iPhone 15 and the SE, in English
+and in Turkish.
+
+**Ghost car** (new). The ghost replays the reference lap (the lap the delta compares against) at
+20 poses per second of lap time. It is saved with the best lap (55 KB).
+
+* Shape: the game's own car, merged and vertex-clustered at 2 cm (44,109 triangles).
+* Drawing: two passes, a depth pass and then a rim-lit translucent shell, so only its outside
+  shows. It is drawn in the driver's view only (not in the mirrors, reflections or shadows) and
+  fades out within a few metres of the car or the camera.
+* Accuracy: when the same lap is driven again, the ghost sits a median 0.15 m (4 ms) from the
+  car, and within 0.07 m sideways at the 95th percentile.
+* Cost: +1.6 % frame time on the Low tier (127.2 vs 125.2 ms per software-rendered frame); no
+  program compiled when it appears (both are compiled under the loading screen).
+
+**Racing line** (new, off by default). The test driver's line is drawn on the road as chevrons
+over a faint base stripe:
+
+* green under power, amber at the cornering limit, red under braking;
+* a mipmapped coverage texture keeps it visible from the cockpit far down the road without
+  shimmer;
+* 6,676 vertices in one draw, seamless at the line;
+* no program compiled when it is switched on.
+
+**Session laps on the pause screen** (new). The pause screen lists this session's laps, newest
+first. The session runs from Drive in the menu, and Quick Restart keeps it. Each row shows:
+
+* the lap time: purple when it set a new personal best, struck through when the lap was invalid;
+* each sector's colour;
+* the gap to the session's fastest lap.
+
+The list sits beside the buttons on every landscape phone. With six laps (one of them invalid) it
+fits with nothing clipped and no wrapped button, in English and in Turkish:
+
+| Phone | Card (px) |
+|---|---|
+| iPhone Pro Max | 848 × 277 |
+| iPhone 15 | 768 × 277 |
+| iPhone SE | 615 × 233 |
+
+**Flying Lap** (new, on the pause and crash screens). The repaired car is placed on the racing
+line 120 m before the line, past the last corner, at the test driver's speed there (90 km/h).
+The next timed lap then starts at racing speed instead of from a standing start, which saves the
+~85 s of driving otherwise needed to reach a flying lap after a restart.
+
+* In Node, from 250, 200, 150 or 120 m before the line, the test driver crossed the line at
+  194 km/h and lapped in 85.135–85.139 s (its flying laps from the grid: 85.13 s).
+* With a whole second on no pedals first, it still crossed the line at 192 km/h.
+* Quick Restart stays the standing start from the grid.
+
+**Settings**: two new rows (Ghost car, Racing line), and the language switch moved beside the
+title. On these phones everything fits with no scrolling and no clipped button text, in English
+and in Turkish:
+
+| Phone | Visible / total (px) |
+|---|---|
+| iPhone Pro Max | 356 / 356 |
+| iPhone 15 | 356 / 356 |
+| iPhone SE | 342 / 342 |
+
+Still as in v1.8 on the shortest wide screens: Settings scrolls on the iPhone X / 11 Pro
+(812 × 375, by 9 px), the 12 mini (780 × 360, by 24 px) and the first SE (568 × 320, by 50 px),
+and on the 12 mini the Graphics row runs 5 px (English) or 15 px (Turkish) past its column.
+
+**HUD messages and the split box**: the widest split ("S2  +10.5") together with every message,
+on three phones in both languages. Nothing overlaps the tower, the buttons or the camera label.
+
+**Interface random walk** (one-off probe): 400 actions. On the release candidate it found one
+stuck state, at action 340: F pressed with Settings open over the pause screen started driving
+under Settings (fixed above). The same walk (same seed) on the fixed build visited:
+
+| State | Visits |
+|---|---|
+| Driving | 174 |
+| Paused | 124 |
+| Menu | 41 |
+| Settings over the menu | 28 |
+| Settings over the pause screen | 19 |
+| Crashed | 14 |
+
+No errors, never stuck, still driving at the end.
+
+**Regression** (this build):
+
+| Check | Result |
+|---|---|
+| Acceptance checks | 48 / 48 (new: the three sectors, Flying Lap) |
+| Language and touch | 98 / 98 (new: the session's laps on the pause screen, Flying Lap from the pause and crash screens) |
+| Timing | 34 / 34 |
+| Offline | 7 / 7 |
+| Keyboard | 15 / 15 (new) |
+| Braking / traction | 9 / 9 |
+| Straight line | passes |
+| Lap check at racing speed | 12 / 12 (both mirrors live) |
+| Materials | all distinguishable |
+| Tunnel exposure | 2.40 inside; exit settles to 1.01 |
+| Decal shimmer | passes in sun, shade and the tunnel |
+| Circuit inspection | passes on High, Medium and Low |
+| Hitch test (Drive tap, Portier → through the tunnel, Restart, menu, Drive again) | **0 shader programs compiled** after loading; worst frame 10 ms through the tunnel, 18.1 ms on the Drive tap |
+
 ## 2026 polish: problems found and fixed, live delta to the best lap (v1.8.0)
 
 Same environment as below (Chromium emulating iPhones, software WebGL; **no phone, no GPU**).
